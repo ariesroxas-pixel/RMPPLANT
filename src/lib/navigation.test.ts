@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { navigationFor } from "./navigation";
+import { can } from "./roles";
+
+const labelsFor = (roles: string[]) =>
+  navigationFor((capability) => can({ roles, active: true }, capability)).flatMap((group) =>
+    group.items.map((item) => item.label),
+  );
+
+describe("navigationFor", () => {
+  it("shows staff only field entry and inventory views", () => {
+    const labels = labelsFor(["staff"]);
+    expect(labels).toContain("Deliveries");
+    expect(labels).toContain("Loader bucket forms");
+    expect(labels).not.toContain("Users");
+    expect(labels).not.toContain("Audit log");
+    expect(labels).not.toContain("Invoices & payments");
+  });
+
+  it("shows the auditor the audit log but not user management", () => {
+    const labels = labelsFor(["auditor"]);
+    expect(labels).toContain("Audit log");
+    expect(labels).toContain("Adjustments");
+    expect(labels).not.toContain("Users");
+    expect(labels).not.toContain("Deliveries");
+  });
+
+  it("shows admins user management", () => {
+    expect(labelsFor(["admin"])).toContain("Users");
+  });
+});
