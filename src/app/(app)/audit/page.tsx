@@ -178,7 +178,7 @@ function FragmentRow({
                   <tr key={change.field}>
                     <td className="pr-6 font-mono">{change.field}</td>
                     <td className="pr-6 text-red-700">{formatValue(change.before)}</td>
-                    <td className="text-emerald-700">{formatValue(change.after)}</td>
+                    <td className="text-brand-700">{formatValue(change.after)}</td>
                   </tr>
                 ))}
               </tbody>

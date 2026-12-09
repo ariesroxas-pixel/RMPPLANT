@@ -1,21 +1,27 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
+import { CountInput, FormCode, NoteInput, cellNumber } from "@/components/ledger/CodedForm";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
 import { FormErrors } from "@/components/master/PartyForm";
 import { Computed, EntryForm, SyncBadge } from "@/components/ledger/EntryParts";
 import { parseOrThrow, useEntrySubmit } from "@/components/ledger/useEntrySubmit";
-import { Alert, Badge, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
-import { activeOnly, todayInManila, useLedgerEntries, useMasters } from "@/lib/ledger/data";
+import { FormProblems } from "@/components/ledger/useEntrySubmit";
+import { Alert, Badge, Button, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
+import { activeOnly, saveEntry, todayInManila, useLedgerEntries, useMasters } from "@/lib/ledger/data";
 import {
+  AGGREGATE_SLOTS,
   ENTRY_TYPE_LABELS,
-  LOADER_FORM_TYPES,
+  EntryError,
+  aggregateFormInput,
+  buildAggregateForm,
   blendingInput,
   buildBlending,
-  buildLoaderEntry,
+  buildTonnesProduction,
   buildWaste,
-  loaderInput,
+  tonnesInput,
   wasteInput,
   type BlendingEntry,
   type FieldEntry,
@@ -24,30 +30,54 @@ import {
 } from "@/lib/ledger/entries";
 import { formatQty, toNumber } from "@/lib/master/form";
 import type { Material } from "@/lib/master/schemas";
-import { bucketsToCubicMeters, cubicMetersToTons, roundQty } from "@/lib/units";
+import { useCompanySettings } from "@/lib/billing/data";
+import { bucketsToCubicMeters, cubicMetersToTons, roundQty, tonsToCubicMeters } from "@/lib/units";
 import { useOnline } from "@/lib/useOnline";
 
-type Kind = (typeof LOADER_FORM_TYPES)[number];
+const KINDS = ["production", "waste", "blending"] as const;
+type Kind = (typeof KINDS)[number];
+type Method = "buckets" | "tonnes";
+
+const KIND_LABELS: Record<Kind, string> = {
+  production: "Aggregates (LBA#)",
+  waste: ENTRY_TYPE_LABELS.waste,
+  blending: ENTRY_TYPE_LABELS.blending,
+};
 
 const KIND_HELP: Record<Kind, string> = {
-  feed: "Boulders or RCA fed into the crusher, counted in loader buckets.",
-  production: "Crushed product loaded to the stockpile, counted in loader buckets.",
+  production:
+    "F-PR-3.4: full buckets of G1, G3/4, G3/8 and S1 loaded each hour, as on the paper form. Each material's total is added to stock. Tonnes from Mobile Automation can be used instead when it's turned on.",
   waste: "Waste / fines are not measured: enter an estimate in cu.m. It is trued up by survey at month end.",
   blending: "Base course blended by design mix: enter the base course buckets produced; inputs are taken by the mix %.",
 };
+
+/** Columns in the order printed on F-PR-3.4: G1, G3/4, G3/8, S1, then any other product. */
+function formOrder([code, m]: [string, Material]): number {
+  const text = `${code} ${m.name}`.toUpperCase();
+  if (/\bG-?1\b/.test(text)) return 0;
+  if (/3\/4|-34\b/.test(text)) return 1;
+  if (/3\/8|-38\b/.test(text)) return 2;
+  if (/\bS-?1\b/.test(text)) return 3;
+  return 4;
+}
+
+type AggregateRow = { counts: Record<string, string>; note: string };
 
 export default function LoaderFormsPage() {
   const { can, actor } = useCurrentUser();
   const online = useOnline();
   const masters = useMasters();
-  const { entries, error } = useLedgerEntries(LOADER_FORM_TYPES, 200, actor);
+  const { entries, error } = useLedgerEntries(KINDS, 200, actor);
   const today = todayInManila();
-  const [kind, setKind] = useState<Kind>("feed");
+  const [kind, setKind] = useState<Kind>("production");
+  const settings = useCompanySettings();
+  const mobileAutomation = settings?.mobileAutomationEnabled ?? false;
+  const [chosenMethod, setMethod] = useState<Method>("buckets");
+  const method: Method = kind === "production" && mobileAutomation ? chosenMethod : "buckets";
 
   const operators = activeOnly(masters.operators);
   const materials = activeOnly(masters.materials);
   const choices: Record<Exclude<Kind, "blending">, [string, Material][]> = {
-    feed: materials.filter(([, m]) => m.type === "raw"),
     production: materials.filter(([, m]) => m.type === "product" || m.type === "byproduct"),
     waste: materials.filter(([, m]) => m.type === "byproduct"),
   };
@@ -60,10 +90,27 @@ export default function LoaderFormsPage() {
     materialCode: "",
     mixCode: "",
     buckets: "",
+    tons: "",
     quantity: "",
     remarks: "",
   });
   const countRef = useRef<HTMLInputElement>(null);
+  const aggregates = materials.filter(([, m]) => m.type === "product").sort((a, b) => formOrder(a) - formOrder(b));
+  const [lba, setLba] = useState({ formNumber: "", date: today, operatorCode: "", equipment: "", remarks: "" });
+  const [rows, setRows] = useState<Record<string, AggregateRow>>({});
+  const [lbaProblems, setLbaProblems] = useState<string[]>([]);
+  const [lbaNotice, setLbaNotice] = useState<string | null>(null);
+  const setCount = (slot: string, code: string) => (value: string) =>
+    setRows((r) => {
+      const row = r[slot] ?? { counts: {}, note: "" };
+      return { ...r, [slot]: { ...row, counts: { ...row.counts, [code]: value } } };
+    });
+  const setNote = (slot: string) => (value: string) =>
+    setRows((r) => ({ ...r, [slot]: { ...(r[slot] ?? { counts: {} }), note: value } }));
+  const columnTotal = (code: string) =>
+    roundQty(AGGREGATE_SLOTS.reduce((sum, s) => sum + (cellNumber(rows[s.key]?.counts[code]) || 0), 0));
+  const rowTotal = (slot: string) =>
+    roundQty(aggregates.reduce((sum, [code]) => sum + (cellNumber(rows[slot]?.counts[code]) || 0), 0));
   const set = (field: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [field]: value }));
 
   const operatorCode = form.operatorCode || (kind === "waste" ? "" : (operators[0]?.[0] ?? ""));
@@ -71,12 +118,65 @@ export default function LoaderFormsPage() {
   const materialCode = list.some(([code]) => code === form.materialCode) ? form.materialCode : (list[0]?.[0] ?? "");
   const mixCode = form.mixCode || mixes[0]?.[0] || "";
 
+  const lbaOperator = lba.operatorCode || (operators[0]?.[0] ?? "");
+
+  async function saveAggregateForm() {
+    setLbaProblems([]);
+    setLbaNotice(null);
+    try {
+      const input = parseOrThrow(aggregateFormInput(today), {
+        ...lba,
+        operatorCode: lbaOperator,
+        hours: AGGREGATE_SLOTS.filter(
+          (s) => rows[s.key]?.note?.trim() || Object.values(rows[s.key]?.counts ?? {}).some((v) => v.trim()),
+        ).map((s) => ({
+          slot: s.key,
+          counts: Object.fromEntries(aggregates.map(([code]) => [code, cellNumber(rows[s.key]?.counts[code])])),
+          note: rows[s.key]?.note ?? "",
+        })),
+      });
+      const used = (entries ?? []).some(
+        (e) =>
+          e.entry.type === "production" &&
+          (e.entry as LoaderEntry).formNumber === input.formNumber &&
+          e.status !== "rejected",
+      );
+      if (used) throw new EntryError(`LBA# ${input.formNumber} is already encoded.`);
+      const built = buildAggregateForm(input, masters.materials);
+      for (const entry of built) await saveEntry(actor, entry);
+      setLbaNotice(
+        `Saved: LBA# ${input.formNumber} — ${built
+          .map(
+            (e) =>
+              `${masters.materials.get(e.materialCode)?.name} ${formatQty(e.buckets)} buckets = ${formatQty(e.quantity)} cu.m`,
+          )
+          .join(", ")}`,
+      );
+      setRows({});
+      setLba((f) => ({ ...f, formNumber: "", remarks: "" }));
+    } catch (err) {
+      if (err instanceof FormProblems) setLbaProblems(err.problems);
+      else if (err instanceof EntryError) setLbaProblems([err.message]);
+      else setLbaProblems([`Not saved: ${err instanceof Error ? err.message : String(err)}`]);
+    }
+  }
+
   const flow = useEntrySubmit(() => {
-    setForm((f) => ({ ...f, buckets: "", quantity: "", remarks: "" }));
+    setForm((f) => ({ ...f, buckets: "", tons: "", quantity: "", remarks: "" }));
     countRef.current?.focus();
   });
 
   const preview = (() => {
+    if (method === "tonnes") {
+      const tons = toNumber(form.tons);
+      const m = masters.materials.get(materialCode);
+      if (!(tons > 0) || !m) return null;
+      return {
+        qty: tonsToCubicMeters(tons, m.unitWeight),
+        tons,
+        detail: `${formatQty(tons)} t ÷ ${formatQty(m.unitWeight)} t/cu.m`,
+      };
+    }
     const buckets = toNumber(form.buckets);
     if (!(buckets > 0)) return null;
     if (kind === "blending") {
@@ -105,7 +205,7 @@ export default function LoaderFormsPage() {
     };
   })();
 
-  if (!can("recordLoaderForms")) return <Alert tone="error">You don&apos;t have access to loader bucket forms.</Alert>;
+  if (!can("recordProduction")) return <Alert tone="error">You don&apos;t have access to loader bucket forms.</Alert>;
 
   function build(): { entry: FieldEntry; summary: string } {
     const operatorName = masters.operators.get(operatorCode)?.name ?? "no operator";
@@ -135,24 +235,32 @@ export default function LoaderFormsPage() {
         summary: `estimated ${formatQty(entry.quantity)} cu.m ${masters.materials.get(entry.materialCode)?.name}`,
       };
     }
-    const input = parseOrThrow(loaderInput(today), {
-      ...form,
-      operatorCode,
-      materialCode,
-      buckets: toNumber(form.buckets),
-    });
-    const entry = buildLoaderEntry(kind, input, masters.materials);
-    return {
-      entry,
-      summary: `${ENTRY_TYPE_LABELS[kind].toLowerCase()} ${formatQty(entry.buckets)} buckets = ${formatQty(entry.quantity)} cu.m ${masters.materials.get(entry.materialCode)?.name} (${operatorName})`,
-    };
+    if (method === "tonnes") {
+      const input = parseOrThrow(tonnesInput(today), {
+        ...form,
+        operatorCode,
+        materialCode,
+        tons: toNumber(form.tons),
+      });
+      const entry = buildTonnesProduction(input, masters.materials);
+      return {
+        entry,
+        summary: `production ${formatQty(entry.tons)} t (Mobile Automation) = ${formatQty(entry.quantity)} cu.m ${masters.materials.get(entry.materialCode)?.name} (${operatorName})`,
+      };
+    }
+    throw new EntryError("Use the LBA# form for loader buckets.");
   }
 
   return (
     <>
       <PageHeader
-        title="Loader bucket forms"
-        description="Encode the operators' loader bucket forms: crusher feed, production, waste estimates and blending."
+        title="Loader Bucket Form - Aggregates"
+        description="Finished aggregates per hour (F-PR-3.4), waste estimates and blending. Boulders loaded into the crusher are on the Loader Bucket Form - Boulders."
+        actions={
+          <Link className="text-sm text-brand-700 underline" href="/production-summary/">
+            Production summary
+          </Link>
+        }
       />
       <div className="space-y-6">
         {!online && (
@@ -167,7 +275,7 @@ export default function LoaderFormsPage() {
         <FormErrors errors={flow.problems} />
 
         <div role="tablist" aria-label="Form type" className="flex flex-wrap gap-2">
-          {LOADER_FORM_TYPES.map((k) => (
+          {KINDS.map((k) => (
             <button
               key={k}
               type="button"
@@ -175,17 +283,166 @@ export default function LoaderFormsPage() {
               aria-selected={kind === k}
               onClick={() => setKind(k)}
               className={`rounded-full border px-4 py-1.5 text-sm font-medium ${
-                kind === k ? "border-slate-800 bg-slate-800 text-white" : "border-slate-300 bg-white hover:bg-slate-50"
+                kind === k ? "border-brand-800 bg-brand-800 text-white" : "border-slate-300 bg-white hover:bg-slate-50"
               }`}
             >
-              {ENTRY_TYPE_LABELS[k]}
+              {KIND_LABELS[k]}
             </button>
           ))}
         </div>
         <p className="text-sm text-slate-600">{KIND_HELP[kind]}</p>
+        {kind === "production" && mobileAutomation && (
+          <div role="radiogroup" aria-label="Volume source" className="flex flex-wrap items-center gap-4 text-sm">
+            <span className="font-medium text-slate-700">Volume from:</span>
+            {(
+              [
+                ["buckets", "Loader bucket form (LBA#)"],
+                ["tonnes", "Mobile Automation (tonnes)"],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-1.5">
+                <input type="radio" name="method" checked={method === value} onChange={() => setMethod(value)} />
+                {label}
+              </label>
+            ))}
+          </div>
+        )}
 
         {!masters.ready ? (
           <Spinner />
+        ) : kind === "production" && method === "buckets" ? (
+          <form
+            className="space-y-4 rounded-lg border border-slate-200 bg-white p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveAggregateForm();
+            }}
+          >
+            {lbaNotice && <Alert tone="success">{lbaNotice}</Alert>}
+            <FormErrors errors={lbaProblems} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-medium">New loader bucket form - aggregates</h2>
+              <FormCode code="F-PR-3.4" rev="Rev. 1 10/20/2025" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <TextField
+                label="LBA#"
+                value={lba.formNumber}
+                onChange={(e) => setLba((f) => ({ ...f, formNumber: e.target.value.toUpperCase() }))}
+                maxLength={30}
+                required
+              />
+              <TextField
+                label="Date"
+                type="date"
+                max={today}
+                value={lba.date}
+                onChange={(e) => setLba((f) => ({ ...f, date: e.target.value }))}
+                hint="The day the 8:00am shift started"
+                required
+              />
+              <SelectField
+                label="Operator"
+                value={lbaOperator}
+                onChange={(e) => setLba((f) => ({ ...f, operatorCode: e.target.value }))}
+              >
+                {operators.map(([code, o]) => (
+                  <option key={code} value={code}>
+                    {o.name}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                label="Loader / equipment no."
+                value={lba.equipment}
+                onChange={(e) => setLba((f) => ({ ...f, equipment: e.target.value }))}
+                hint="Optional"
+                maxLength={30}
+              />
+            </div>
+            {aggregates.length === 0 ? (
+              <Alert tone="warning">Add the aggregates (G1, G3/4, G3/8, S1) first in Master data → Materials.</Alert>
+            ) : (
+              <div className="overflow-x-auto rounded-md border border-slate-200">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Full buckets per hour</caption>
+                  <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Time</th>
+                      {aggregates.map(([code, m]) => (
+                        <th key={code} className="px-2 py-2 text-right">
+                          {m.name}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 text-right">Total</th>
+                      <th className="px-3 py-2 text-left">Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {AGGREGATE_SLOTS.map((s) => (
+                      <tr key={s.key} className="border-t border-slate-100">
+                        <td className="px-3 py-1 whitespace-nowrap text-slate-700">{s.label}</td>
+                        {aggregates.map(([code, m]) => (
+                          <td key={code} className="px-2 py-1 text-right">
+                            <CountInput
+                              label={`${m.name} ${s.label}`}
+                              value={rows[s.key]?.counts[code] ?? ""}
+                              onChange={setCount(s.key, code)}
+                            />
+                          </td>
+                        ))}
+                        <td className="px-3 py-1 text-right text-slate-600 tabular-nums">
+                          {rowTotal(s.key) > 0 ? formatQty(rowTotal(s.key)) : ""}
+                        </td>
+                        <td className="px-3 py-1">
+                          <NoteInput
+                            label={`Remarks ${s.label}`}
+                            value={rows[s.key]?.note ?? ""}
+                            onChange={setNote(s.key)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-medium tabular-nums">
+                    <tr>
+                      <td className="px-3 py-2">Total bucket</td>
+                      {aggregates.map(([code]) => (
+                        <td key={code} className="px-2 py-2 text-right">
+                          {formatQty(columnTotal(code))}
+                        </td>
+                      ))}
+                      <td colSpan={2} />
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-2">Cu.m.</td>
+                      {aggregates.map(([code, m]) => (
+                        <td key={code} className="px-2 py-2 text-right">
+                          {formatQty(bucketsToCubicMeters(columnTotal(code), m.bucketCapacity))}
+                        </td>
+                      ))}
+                      <td colSpan={2} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <TextField
+                label="Remarks"
+                value={lba.remarks}
+                onChange={(e) => setLba((f) => ({ ...f, remarks: e.target.value }))}
+                className="sm:col-span-2"
+                maxLength={200}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit">Save form</Button>
+              <span className="text-xs text-slate-500">
+                One entry is saved per material · forms can&apos;t be edited once saved
+              </span>
+            </div>
+          </form>
         ) : (
           <EntryForm
             title={`New ${ENTRY_TYPE_LABELS[kind].toLowerCase()} entry`}
@@ -193,7 +450,7 @@ export default function LoaderFormsPage() {
             footer={
               preview && (
                 <Computed
-                  label={kind === "blending" ? "Base course produced · inputs taken (cu.m)" : "Quantity"}
+                  label={kind === "blending" ? "Base course produced · inputs taken (cu.m)" : "Converted volume"}
                   value={
                     <>
                       {formatQty(preview.qty)} cu.m · {formatQty(preview.tons)} t
@@ -205,7 +462,7 @@ export default function LoaderFormsPage() {
             }
           >
             <TextField
-              label="Date"
+              label={kind === "production" ? "Date produced" : "Date"}
               type="date"
               max={today}
               value={form.date}
@@ -249,7 +506,16 @@ export default function LoaderFormsPage() {
                 ))}
               </SelectField>
             )}
-            {kind === "waste" ? (
+            {method === "tonnes" ? (
+              <TextField
+                ref={countRef}
+                label="Tonnes (Mobile Automation)"
+                inputMode="decimal"
+                value={form.tons}
+                onChange={(e) => set("tons")(e.target.value)}
+                required
+              />
+            ) : kind === "waste" ? (
               <TextField
                 ref={countRef}
                 label="Estimated quantity (cu.m)"
@@ -261,7 +527,7 @@ export default function LoaderFormsPage() {
             ) : (
               <TextField
                 ref={countRef}
-                label={kind === "blending" ? "Base course buckets produced" : "No. of buckets"}
+                label={kind === "blending" ? "Base course buckets produced" : "Number of buckets"}
                 inputMode="decimal"
                 value={form.buckets}
                 onChange={(e) => set("buckets")(e.target.value)}
@@ -277,18 +543,23 @@ export default function LoaderFormsPage() {
           </EntryForm>
         )}
 
-        <Card title="Recent loader entries">
+        <Card title="Recent loader bucket forms">
           {error && <Alert tone="error">{error}</Alert>}
           {!entries ? (
             <Spinner />
           ) : (
             <DataTable
-              caption="Recent loader entries"
+              caption="Recent loader bucket forms"
               rows={entries}
               rowKey={(e) => e.id}
               empty="No loader entries yet."
               columns={[
                 { header: "Date", cell: (e) => e.entry.date, className: "whitespace-nowrap" },
+                {
+                  header: "LBA#",
+                  cell: (e) => (e.entry as LoaderEntry).formNumber ?? "—",
+                  className: "font-mono whitespace-nowrap",
+                },
                 {
                   header: "Type",
                   cell: (e) => (
@@ -330,9 +601,13 @@ export default function LoaderFormsPage() {
                   },
                 },
                 {
-                  header: "Buckets",
+                  header: "Buckets / tonnes",
                   numeric: true,
-                  cell: (e) => ("buckets" in e.entry ? formatQty(e.entry.buckets) : "—"),
+                  cell: (e) => {
+                    const entry = e.entry as LoaderEntry;
+                    if (entry.method === "tonnes") return `${formatQty(entry.tons)} t`;
+                    return "buckets" in entry && entry.buckets !== null ? formatQty(entry.buckets) : "—";
+                  },
                 },
                 {
                   header: "Qty (cu.m)",

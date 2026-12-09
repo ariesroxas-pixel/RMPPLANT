@@ -14,7 +14,7 @@ import {
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BUTTON_STYLES: Record<ButtonVariant, string> = {
-  primary: "bg-slate-800 text-white hover:bg-slate-700 disabled:bg-slate-400",
+  primary: "bg-brand-800 text-white hover:bg-brand-700 disabled:bg-slate-400",
   secondary: "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:text-slate-400",
   danger: "bg-red-700 text-white hover:bg-red-600 disabled:bg-red-300",
   ghost: "text-slate-700 hover:bg-slate-100 disabled:text-slate-400",
@@ -29,7 +29,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed ${BUTTON_STYLES[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed ${BUTTON_STYLES[variant]} ${className}`}
       {...props}
     />
   );
@@ -49,7 +49,7 @@ export function TextField({
       </label>
       <input
         id={id}
-        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 disabled:bg-slate-100"
+        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-slate-100"
         {...props}
       />
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
@@ -71,7 +71,7 @@ export function SelectField({
       </label>
       <select
         id={id}
-        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600"
+        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
         {...props}
       >
         {children}
@@ -101,8 +101,8 @@ type AlertTone = "error" | "success" | "info" | "warning";
 
 const ALERT_STYLES: Record<AlertTone, string> = {
   error: "border-red-200 bg-red-50 text-red-800",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  info: "border-sky-200 bg-sky-50 text-sky-900",
+  success: "border-brand-200 bg-brand-50 text-brand-800",
+  info: "border-brand-200 bg-brand-50 text-brand-900",
   warning: "border-amber-200 bg-amber-50 text-amber-900",
 };
 
@@ -120,9 +120,9 @@ export function Alert({ tone = "info", children }: { tone?: AlertTone; children:
 export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "green" | "red" | "sky" }) {
   const tones = {
     slate: "bg-slate-100 text-slate-700",
-    green: "bg-emerald-100 text-emerald-800",
+    green: "bg-brand-100 text-brand-800",
     red: "bg-red-100 text-red-800",
-    sky: "bg-sky-100 text-sky-800",
+    sky: "bg-brand-100 text-brand-800",
   };
   return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }

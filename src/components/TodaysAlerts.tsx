@@ -95,7 +95,7 @@ export function TodaysAlerts() {
           {digest.pendingApprovals > 0 && (
             <li>
               <strong>Waiting for approval:</strong>{" "}
-              <Link href="/adjustments/" className="text-sky-700 underline">
+              <Link href="/adjustments/" className="text-brand-700 underline">
                 {digest.pendingApprovals} adjustment request{digest.pendingApprovals === 1 ? "" : "s"}
               </Link>
             </li>

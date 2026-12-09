@@ -22,7 +22,7 @@ export async function buildTableWorkbook(sheet: ExportSheet): Promise<ArrayBuffe
   const mod = await import("exceljs");
   const ExcelJS = (mod as unknown as { default?: typeof import("exceljs") }).default ?? mod;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "CP Inventory";
+  workbook.creator = "IM Bigben";
   const ws = workbook.addWorksheet(sheet.name, {
     pageSetup: { orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
   });
@@ -32,7 +32,7 @@ export async function buildTableWorkbook(sheet: ExportSheet): Promise<ArrayBuffe
   const header = ws.addRow(sheet.columns.map((c) => c.header));
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.eachCell((cell) => {
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F3B35" } };
   });
   const headerRow = header.number;
   const style = (values: (string | number)[], bold = false) => {

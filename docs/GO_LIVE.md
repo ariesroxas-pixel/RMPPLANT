@@ -97,8 +97,12 @@ Then re-run the workflow (Actions → CI / Deploy → Re-run) or push to `main`.
 
 ## 5. Company settings [Aries]
 
-- **Company settings:** company name, address, TIN, phone, and the site location printed on the MUR. Turn VAT on
-  only if you add VAT on invoices. Add the invoice footer (for example check payee or bank details).
+- **Company settings:** company name, address, TIN, phone, and the site location printed on the MUR. Tick
+  **Mobile Automation is available** only once that system's tonnes can be used for the loader bucket form.
+- **Requesting plants & sites:** Batching Plant, Asphalt Plant and Concrete Product Solutions are already there (they
+  use RS). Add each project site (they use PO).
+- **Materials:** set each material's reorder point and **critical level** (dashboard alerts). Only Admin can change
+  the conversion factors later.
 - **Email alerts (optional):** follow the steps on that page (EmailJS free account), save, and click **Send test
   email**. In EmailJS → Account → Security, allow only `cp-inventory.pages.dev`.
 
@@ -124,8 +128,8 @@ full month.
 2. Put the surveyed quantities on the **Opening Balances** sheet with the cut-off date (for example `2026-12-31`).
    Import it (Admin only; once per material, and it can't be edited afterwards).
 3. **Stock balances** must now show the surveyed figures.
-4. From the next morning, Carmela and Alberto encode **every** slip in the app: deliveries, hauls and loader
-   bucket forms.
+4. From the next morning, Carmela and Alberto encode **every** slip in the app: a PO and a delivery against it, hauling
+   to the crusher, a loader bucket form, an RS and a withdrawal.
 
 ## 8. Parallel run: the first month [everyone]
 
@@ -134,9 +138,10 @@ Keep the Excel MURs going for the first month, as before.
 - **Every week** (Erwin): download the month's MURs from **Period closing & MUR** (drafts while the month is open)
   and compare each material's totals and ending balance with the Excel MUR. Investigate any difference: usually a
   missing or duplicate slip, or a wrong bucket count or factor.
-- **Mike:** spot-check slips against **Reports → Movement history**, and weighbridge differences in
-  **Reports → Hauling (by truck)**.
-- **Billing:** issue the month's invoices from the app and compare them with the usual billing.
+- **Mike:** spot-check slips against **Reports → Movement history**, the **Receiving log report** and the
+  **Issuance monitoring** withdrawal log.
+- **POs and RS:** check **PO monitoring** balances against the suppliers' records, and RS/PO balances against the
+  plants' and sites' records.
 
 ## 9. First month-end close [Erwin, Aries]
 
@@ -146,7 +151,7 @@ Keep the Excel MURs going for the first month, as before.
 4. Compare with the Excel MUR one last time.
 
 **Sign-off criteria** (Aries): every material's ending balance matches the Excel MUR, or each difference is
-explained; invoices match billing; Carmela, Alberto and Mike are comfortable. Then stop the Excel MURs.
+explained; PO and RS balances match; Carmela, Alberto and Mike are comfortable. Then stop the Excel MURs.
 
 ## 10. Training [Aries / Erwin]
 
@@ -156,7 +161,7 @@ The **Help** page in the app has a short guide for each role (printable):
   working offline (about 1 hour, hands-on with real slips).
 - Erwin: daily checks, reversals, month-end close, MURs.
 - Mike: survey adjustments, audit log, reports.
-- Aries and Erwin (billing): sales orders, invoices, payments, statements.
+- Aries and Erwin: PO and RS follow-up (close fully delivered / issued ones), conversion factors, critical levels.
 
 ## 11. Keeping it running
 

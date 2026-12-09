@@ -4,13 +4,13 @@ import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistratio
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CP Inventory",
-  description: "Crushing plant inventory: deliveries, crusher feed, production, blending, hauling and billing.",
-  icons: { icon: "/icon.svg", apple: "/icon-192.png" },
+  title: "IM Bigben",
+  description: "IM Bigben — Raw Material Plant Inventory Management System.",
+  icons: { icon: "/icon-192.png", apple: "/icon-192.png" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1e293b",
+  themeColor: "#0f3b35",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

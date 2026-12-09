@@ -51,6 +51,7 @@ function SettingsForm({ saved }: { saved: CompanySettings }) {
         vatEnabled: form.vatEnabled,
         vatRate,
         invoiceFooter: form.invoiceFooter.trim(),
+        mobileAutomationEnabled: form.mobileAutomationEnabled,
       };
       await saveCompanySettings(actor, next, saved);
       setMessage({ tone: "success", text: "Settings saved." });
@@ -63,7 +64,7 @@ function SettingsForm({ saved }: { saved: CompanySettings }) {
 
   return (
     <>
-      <PageHeader title="Company settings" description="Printed on invoices, statements of account and the MUR." />
+      <PageHeader title="Company settings" description="Printed on the MUR and reports; production options." />
       <div className="max-w-3xl space-y-4">
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         <Card>
@@ -97,26 +98,12 @@ function SettingsForm({ saved }: { saved: CompanySettings }) {
             />
             <div className="sm:col-span-2">
               <Checkbox
-                label="Add VAT to invoices"
-                description="Prices are entered without VAT; when on, VAT is added to each new invoice."
-                checked={form.vatEnabled}
-                onChange={(e) => set("vatEnabled")(e.target.checked)}
+                label="Mobile Automation is available"
+                description="When on, the Loader bucket form can take production output in tonnes from the Mobile Automation system (converted to cu.m by each material's unit weight) instead of loader buckets."
+                checked={form.mobileAutomationEnabled}
+                onChange={(e) => set("mobileAutomationEnabled")(e.target.checked)}
               />
             </div>
-            <TextField
-              label="VAT rate (%)"
-              inputMode="decimal"
-              value={form.vatRate}
-              onChange={(e) => set("vatRate")(e.target.value)}
-              disabled={!form.vatEnabled}
-            />
-            <TextField
-              label="Invoice footer"
-              value={form.invoiceFooter}
-              onChange={(e) => set("invoiceFooter")(e.target.value)}
-              hint="e.g. payment instructions or bank details"
-              className="sm:col-span-2"
-            />
             <div className="sm:col-span-2">
               <Button type="submit" disabled={!online || saving}>
                 {saving ? "Saving…" : "Save settings"}

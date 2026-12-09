@@ -5,6 +5,21 @@
   --foreground: #0f172a;
 }
 
+/* IM Bigben theme: one palette for the whole app (dark green, with amber for the current item). */
+@theme {
+  --color-brand-50: #ecf7f4;
+  --color-brand-100: #d2ece5;
+  --color-brand-200: #a6d9cb;
+  --color-brand-300: #72bfab;
+  --color-brand-400: #44a08a;
+  --color-brand-500: #2a8470;
+  --color-brand-600: #1e6a5a;
+  --color-brand-700: #19564a;
+  --color-brand-800: #14463d;
+  --color-brand-900: #0f3b35;
+  --color-brand-950: #0a2723;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

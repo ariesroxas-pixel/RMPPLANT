@@ -16,6 +16,7 @@ const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).form
 export const ENTRIES: Record<string, Record<string, unknown>> = {
   delivery: {
     type: "delivery",
+    poNumber: "PO-1",
     supplierCode: "SUP",
     qdrNumber: "12345",
     plateNumber: "XYZ 999",
@@ -125,7 +126,7 @@ describe("field entries", () => {
   });
 
   it("checks references and values", async () => {
-    await refused(record(PEOPLE.carmela, { ...ENTRIES.delivery, supplierCode: "NOPE" }), /Supplier/);
+    await refused(record(PEOPLE.carmela, { ...ENTRIES.delivery, supplierCode: "NOPE" }), /supplier doesn.t match/);
     await refused(record(PEOPLE.carmela, { ...ENTRIES.hauling, haulerCode: "H2" }), /hauler doesn't match/);
     await refused(record(PEOPLE.carmela, { ...ENTRIES.feed, operatorCode: "NOPE" }), /Operator/);
     await refused(record(PEOPLE.carmela, { ...ENTRIES.feed, buckets: 0 }), /greater than 0/);

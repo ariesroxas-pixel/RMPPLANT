@@ -18,10 +18,12 @@ describe("can", () => {
   });
 
   it("matches the scope for staff", () => {
-    expect(can(carmela, "recordDeliveriesAndHauling")).toBe(true);
-    expect(can(carmela, "recordLoaderForms")).toBe(true);
+    expect(can(carmela, "recordReceiving")).toBe(true);
+    expect(can(carmela, "recordProduction")).toBe(true);
+    expect(can(carmela, "recordIssuance")).toBe(true);
+    expect(can(carmela, "changeConversionFactors")).toBe(false);
     expect(can(carmela, "viewCosts")).toBe(false);
-    expect(can(carmela, "manageBilling")).toBe(false);
+    expect(can(carmela, "managePurchaseOrders")).toBe(false);
   });
 
   it("matches the scope for the auditor", () => {
@@ -29,13 +31,13 @@ describe("can", () => {
     expect(can(mike, "recordSurveyCounts")).toBe(true);
     expect(can(mike, "requestAdjustments")).toBe(true);
     expect(can(mike, "approveAdjustments")).toBe(false);
-    expect(can(mike, "recordDeliveriesAndHauling")).toBe(false);
+    expect(can(mike, "recordReceiving")).toBe(false);
     expect(can(mike, "manageMaterials")).toBe(false);
   });
 
   it("combines roles", () => {
     expect(can(erwin, "closePeriods")).toBe(true);
-    expect(can(erwin, "manageBilling")).toBe(true);
+    expect(can(erwin, "managePrices")).toBe(true);
     expect(can(aries, "approveAdjustments")).toBe(true);
   });
 

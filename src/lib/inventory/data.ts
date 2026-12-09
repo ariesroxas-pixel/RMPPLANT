@@ -82,16 +82,17 @@ export async function loadEntriesBetween(from: string | null, to: string): Promi
   return loadLedger(from, to);
 }
 
-async function loadFirstMonth(): Promise<Month | null> {
+async function loadFirstMonth(): Promise<{ month: Month | null }> {
   const { data, error } = await getSupabase().from("ledger").select("date").order("date").limit(1);
   if (error) throw error;
-  return data && data.length > 0 ? String(data[0].date).slice(0, 7) : null;
+  return { month: data && data.length > 0 ? String(data[0].date).slice(0, 7) : null };
 }
 
 /** Month of the earliest ledger entry, or null when the ledger is empty. */
 export function useFirstActivityMonth(): Month | null | undefined {
-  const live = useLive("firstActivityMonth", ["ledger"], loadFirstMonth);
-  return live.data === null && !live.fromCache ? undefined : live.data;
+  // Wrapped so an empty ledger (no month yet) still counts as loaded.
+  const live = useLive("firstActivityMonth:v2", ["ledger"], loadFirstMonth);
+  return live.data === null ? undefined : live.data.month;
 }
 
 // ---------- periods ----------

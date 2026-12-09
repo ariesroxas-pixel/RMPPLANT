@@ -15,7 +15,7 @@ interface Guide {
 }
 
 const L = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link href={href} className="font-medium text-sky-700 underline print:text-black print:no-underline">
+  <Link href={href} className="font-medium text-brand-700 underline print:text-black print:no-underline">
     {children}
   </Link>
 );
@@ -30,8 +30,9 @@ const GUIDES: Guide[] = [
         <li>Sign in once on each computer while online. After that the app opens and works even without internet.</li>
         <li>
           The badge at the top shows <strong>Online</strong> or <strong>Offline</strong>. Offline, keep encoding
-          deliveries, hauls and loader forms: they are saved on the computer and marked <em>Waiting to sync</em> until
-          the internet is back. Master data, approvals and billing need the internet.
+          deliveries, hauling, loader bucket forms and withdrawals: they are saved on the computer and marked{" "}
+          <em>Waiting to sync</em> until the internet is back. Encoding POs and RS, master data and approvals need the
+          internet.
         </li>
         <li>
           If an entry shows <em>Not saved</em>, the server refused it (the reason is shown, for example a closed month).
@@ -42,7 +43,13 @@ const GUIDES: Guide[] = [
           Entries are never edited or deleted. A mistake is fixed with a <em>reversal</em> (ask the Inventory
           Controller). Every change is recorded in the audit log.
         </li>
-        <li>Forgot your password? On the sign-in page type your email and click &quot;Forgot password?&quot;.</li>
+        <li>
+          Sign in: click your name under <em>Quick select account</em> (or type your username, the part of your email
+          before the @), then type your password.
+        </li>
+        <li>
+          Forgot your password? Select your name, click &quot;Forgot your password?&quot;, or ask an Admin to reset it.
+        </li>
       </ul>
     ),
   },
@@ -52,34 +59,56 @@ const GUIDES: Guide[] = [
     roles: ["staff"],
     body: (
       <>
-        <h4>Deliveries (boulders, RCA)</h4>
+        <h4>Receiving: purchase orders and deliveries (Boulders, RCA)</h4>
         <ol>
           <li>
-            Open <L href="/deliveries/">Deliveries</L>. Check the date, supplier and material (they stay filled in for
-            the next slip).
+            MIC staff first encode the PO in <L href="/purchase-orders/">Purchase order entry</L>: PO#, supplier, date
+            and the materials ordered (cu.m). If a raw material is missing, an Admin or Manager clicks <em>Add item</em>
+            .
           </li>
-          <li>Type the Q.DR#, the truck plate # and the quantity in cu.m. Press Enter to save.</li>
-          <li>The cursor returns to Q.DR# for the next slip. The green line confirms what was saved.</li>
+          <li>
+            When a truck arrives, open <L href="/deliveries/">Receive delivery</L> and type the PO#. The supplier and
+            the PO&apos;s materials with their balances appear.
+          </li>
+          <li>Pick the material, type the supplier DR / Q.DR#, the truck plate # and the cu.m. Press Enter to save.</li>
+          <li>
+            The cu.m is added to RMP Plant stock and taken off the PO balance. Check{" "}
+            <L href="/po-monitoring/">PO monitoring</L> and the <L href="/receiving-log/">Receiving log</L>.
+          </li>
         </ol>
-        <h4>Hauling (trucks leaving with aggregates)</h4>
+        <h4>Production</h4>
         <ol>
           <li>
-            Open <L href="/hauling/">Hauling</L>. Choose the customer, material and truck (the hauler fills in itself).
+            <L href="/hauling/">Loader bucket form - Boulders</L> (F-PR-3.3): copy the paper form. Type the LBB#, date,
+            operator and material, then the number of bucket loads and any issues for each hour (7:00am to 7:00am). The
+            day&apos;s total is taken out of stock.
           </li>
           <li>
-            If the customer has a sales order, pick it: the P.O. fills in and you see how much is left on the order.
+            <L href="/loader-forms/">Loader bucket form - Aggregates</L> (F-PR-3.4): type the LBA#, date and operator,
+            then the full buckets of G1, G3/4, G3/8 and S1 for each hour (8:00am to 8:00am). Each material&apos;s total
+            is added to stock. When Mobile Automation is turned on, you can type its tonnes instead. Waste estimates and
+            blending are on the same page.
           </li>
-          <li>Type the Q.DR#. If the truck was weighed, type the weighbridge tons; otherwise leave it blank.</li>
-          <li>Check the quantity shown next to Save, then press Enter.</li>
+          <li>
+            See totals per day in the <L href="/production-summary/">Production summary</L>.
+          </li>
         </ol>
-        <h4>Loader bucket forms (from the operators)</h4>
+        <h4>Issuance: RS / PO and withdrawal slips</h4>
         <ol>
           <li>
-            Open <L href="/loader-forms/">Loader bucket forms</L> and choose the tab: Crusher feed, Production, Waste
-            (estimate) or Blending.
+            Encode the request in <L href="/requisitions/">RS / PO entry</L>: RS for the Batching Plant, Asphalt Plant
+            or Concrete Product Solutions; PO for project sites. Add each item with its qty and unit, date needed,
+            requested by and approved by.
           </li>
-          <li>Pick the operator, the material (or design mix for blending), and type the number of buckets.</li>
-          <li>The app converts buckets to cu.m and tons. For waste, type the estimated cu.m.</li>
+          <li>
+            When the truck loads, open <L href="/withdrawals/">Withdrawal slip</L> (F-IM-2.1b) and copy the paper slip:
+            WS No., date, PO/RS#, driver, helper, body/plate#, the material, and the Qty/Vol in tonnes. The system
+            converts the tonnes to cu.m with the material&apos;s unit weight. An RS/PO must be encoded first; partial
+            withdrawals are fine.
+          </li>
+          <li>
+            Follow up in <L href="/issuance-report/">Issuance monitoring</L> (requested vs issued vs remaining).
+          </li>
         </ol>
         <h4>If something looks wrong</h4>
         <ul>
@@ -88,8 +117,8 @@ const GUIDES: Guide[] = [
             save anyway only if it truly is a second slip with the same number.
           </li>
           <li>
-            <strong>Wrong entry saved</strong>: tell Erwin the Q.DR# and what was wrong. He requests a reversal; you
-            then encode it again correctly.
+            <strong>Wrong entry saved</strong>: tell Erwin the Q.DR# / RS# and what was wrong. He requests a reversal;
+            you then encode it again correctly.
           </li>
           <li>
             <strong>&quot;Not saved&quot;</strong> in red: the month may already be closed, or a master record is
@@ -111,8 +140,8 @@ const GUIDES: Guide[] = [
         <h4>Every day</h4>
         <ul>
           <li>
-            Open the <L href="/">Dashboard</L>: Today&apos;s alerts shows negative and low stock, duplicate Q.DR# and
-            approvals waiting.
+            Open the <L href="/">Dashboard</L>: stock on hand with reorder and critical levels, deliveries and output
+            per day; Today&apos;s alerts shows negative and low stock, duplicate Q.DR# and approvals waiting.
           </li>
           <li>
             Check <L href="/stock/">Stock balances</L> and its Flags. Investigate negative stock (missing production or
@@ -155,10 +184,10 @@ const GUIDES: Guide[] = [
           Review the <L href="/audit/">Audit log</L> for unusual changes (prices, factors, approvals, voids).
         </li>
         <li>
-          Use <L href="/reports/">Reports</L>: crusher yield, hauling (weighbridge vs truck-volume differences per
-          truck) and movement history per material.
+          Use <L href="/reports/">Reports</L>: crusher yield, blending, movement history per material and fast / slow
+          movers.
         </li>
-        <li>You can see quantities but not costs or invoices, and you can&apos;t approve your own requests.</li>
+        <li>You can see quantities but not costs, and you can&apos;t approve your own requests.</li>
       </ul>
     ),
   },
@@ -177,47 +206,18 @@ const GUIDES: Guide[] = [
           needed; Erwin closes it again.
         </li>
         <li>
-          <L href="/materials/">Materials</L>: bucket capacities, unit weights, standard costs and prices. Changes apply
-          to new entries only.
+          <L href="/materials/">Materials</L>: reorder points, critical levels, standard costs and prices. Only Admin
+          can change the conversion factors (bucket capacity, unit weight). Changes apply to new entries only.
         </li>
         <li>
           <L href="/users/">Users</L>: add people with a temporary password, change roles, deactivate leavers (users are
           never deleted).
         </li>
         <li>
-          <L href="/settings/">Company settings</L>: company details on invoices, MUR site location, VAT, and daily
-          email alerts.
+          <L href="/settings/">Company settings</L>: company details, MUR site location, turning on Mobile Automation,
+          and daily email alerts.
         </li>
       </ul>
-    ),
-  },
-  {
-    id: "billing",
-    title: "Billing (Aries, Erwin): orders, invoices, collections",
-    roles: ["billing"],
-    body: (
-      <ol>
-        <li>
-          <L href="/sales-orders/">Sales orders</L>: create one per customer P.O. with the agreed prices, so checkers
-          can link hauls to it.
-        </li>
-        <li>
-          <L href="/invoices/">Invoices</L>: choose the customer; their uninvoiced hauls appear with prices. Untick any
-          to leave for later, then Issue. Use View / print for the paper copy.
-        </li>
-        <li>
-          <L href="/payments/">Payments</L>: choose the customer and amount; it is applied to the oldest invoices first
-          (you can change the split). Extra money stays as an advance; use Apply advance later.
-        </li>
-        <li>
-          <L href="/receivables/">Receivables &amp; SOA</L>: aging by days overdue, and Statements of Account to print
-          or send as Excel.
-        </li>
-        <li>
-          Mistakes: a Manager voids a wrong invoice (only when no payment is applied) and you issue a new one; a bounced
-          check is voided on the Payments page.
-        </li>
-      </ol>
     ),
   },
 ];

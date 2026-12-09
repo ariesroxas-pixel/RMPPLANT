@@ -28,6 +28,7 @@ const mat = (code: string, type: Material["type"]): Material => ({
   unitWeight: 1.6,
   sellingPrice: 0,
   reorderPoint: 0,
+  criticalLevel: 0,
   active: true,
 });
 const MATERIALS = [
@@ -171,7 +172,7 @@ describe("daily digest", () => {
     };
     expect(digestHasContent(input)).toBe(true);
     const { subject, message } = digestMessage(input);
-    expect(subject).toBe("CP Inventory daily alerts 2026-12-03: 3 items to review");
+    expect(subject).toBe("IM Bigben daily alerts 2026-12-03: 3 items to review");
     expect(message).toContain('- 3/8" Aggregate: -12 cu.m (below zero since 2026-12-03)');
     expect(message).toContain("- S1 Sand: 56 cu.m (reorder at 80)");
     expect(message).toContain("2 adjustment request(s) waiting for approval.");

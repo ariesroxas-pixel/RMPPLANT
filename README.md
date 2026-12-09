@@ -1,7 +1,7 @@
 # CP Inventory — Crushing Plant Inventory System
 
 Offline-capable web app for one crushing-plant site: deliveries (Boulders, RCA), crusher feed and production,
-base course blending by design mix, hauling, sales orders, invoices and payments, and the Material Utilization
+base course blending by design mix, purchase orders and receiving, production, RS/PO issuance, and the Material Utilization
 Reports (F-IM-1.2c / F-IM-1.2d).
 
 The full scope, roles and decisions are in [docs/SCOPE.md](docs/SCOPE.md). Going live: follow
@@ -57,18 +57,40 @@ is kept between restarts; `npm run supabase:reset` wipes it and applies all migr
 - `npm run seed` also loads **sample** master data (8 materials, a design mix, a supplier, a hauler with 2 trucks,
   a customer). The values are made up for illustration; replace them with the plant's real factors.
 
-## Field entry (deliveries, hauling, loader bucket forms)
+## Receiving, production and issuance (v2)
 
-- **Deliveries:** Boulders/RCA received, one entry per Q.DR#.
-- **Hauling:**
-  - The truck comes from the master list, which also sets the hauler.
-  - The quantity is the truck body volume, or weighbridge tons ÷ unit weight when a weight is entered. The variance
-    against the truck volume is kept.
-- **Loader bucket forms:**
-  - Crusher feed and production are entered as buckets; the app converts them to cu.m and tons.
-  - Waste is an estimate in cu.m, marked as estimated.
-  - Blending: the base course produced is taken from the components by the design mix %. The inputs always add up
-    exactly to the output.
+- **Receiving:**
+  - **Purchase order entry:** MIC staff encode each PO (PO#, supplier, date, raw materials and cu.m ordered) before
+    deliveries arrive. Staff create POs; Admin, Manager and Inventory Controller edit, close, reopen or cancel them
+    (a PO with deliveries can be closed, not cancelled). _Add item_ adds a raw material (Admin, Manager).
+  - **Receive delivery:** type the PO#. The supplier and the PO's materials with their balances appear. Each supplier
+    DR (Q.DR#) adds its cu.m to RMP Plant stock and is taken off the PO balance. The database refuses a delivery
+    without an open PO, with another supplier, or for a material not on the PO. Over-delivery is allowed, with a warning.
+  - **Purchase order monitoring** (ordered / delivered / balance / %) and the **Receiving log report**, both exportable
+    to Excel.
+- **Production:**
+  - **Hauling (raw materials):** Boulders/RCA hauled to the crusher. Date consumed, number of buckets (operator
+    optional). The converted volume (buckets × bucket capacity) is taken out of stock.
+  - **Loader bucket form:** the daily output of finished goods. Date produced, operator, number of buckets. The
+    converted volume is added to stock. When **Mobile Automation** is turned on in Company settings, the output can be
+    entered in tonnes from that system instead (tonnes ÷ unit weight). Waste estimates and blending stay here.
+  - **Conversion factors** (bucket capacity, unit weight) of an existing material can be changed by **Admin only**.
+    Each entry keeps the factor it used.
+  - **Production summary:** per day per finished good (buckets, tonnes, cu.m), with the raw materials hauled; Excel.
+- **Issuance (aggregates):**
+  - **RS / PO entry:** an RS (Requisition Slip) is for a plant (Batching Plant, Asphalt Plant, Concrete Product
+    Solutions); a PO is for a project site. Number, plant/site, date, date needed, requested by, approved by, and
+    items (material, description, qty, unit cu.m or ton). Plants and sites are kept in **Requesting plants & sites**.
+  - **Withdrawals:** type the RS#/PO#; its items and what's left appear. Partial issue is allowed; the database
+    refuses more than what's left. Tons are converted to cu.m by the unit weight. Withdrawals work offline.
+  - **Issuance monitoring:** requested vs issued vs remaining, and the withdrawal log; Excel.
+- **Dashboard:** stock on hand per material with its reorder point and **critical level** (both set per material),
+  raw materials received and hauled per day, and finished goods produced per day (last 14 days).
+- **Billing was removed in v2** (sales orders, invoices, payments, customer hauling). Old tables and entries stay in
+  the database untouched; old customer-haul entries still count in stock and show in the MUR.
+
+### Common to all field entries
+
 - Entries are **permanent**: they can't be edited or deleted, and corrections are reversing entries (Phase 4). Each
   entry stores the conversion factors it used.
 - **Offline:** entries go to a queue on the computer immediately, shown as "Waiting to sync", and are sent
@@ -108,26 +130,10 @@ is kept between restarts; `npm run supabase:reset` wipes it and applies all migr
 - `npm run seed -- --activity` adds sample opening balances (2026-10-31) and a month of November entries, so you
   can try closing and the reports.
 
-## Sales and billing (Admin, Manager, Billing/Accounting)
+## Company settings
 
-- **Sales orders** (SO-000001…): customer, P.O.#, materials with ordered quantity and agreed price. Checkers can link
-  a haul to an open order of that customer; the hauling screen shows the quantity left and warns about
-  over-delivery. Orders can be completed, cancelled or reopened.
-- **Invoices** (INV-000001…): choose a customer and their synced, not-reversed, not-yet-invoiced hauls are listed.
-  The price comes from the sales order, else the customer's special price, else the standard selling price. VAT is
-  added when it's enabled in Company settings. Each haul can be on only one invoice
-  (`invoiced_hauls`, keyed by the haul). Invoices are never edited; a Manager/Admin can void one (with a reason) when no
-  payments are applied to it, which frees its hauls. Use **View / print** for a printable invoice.
-- **Numbering:** the database gives invoice and sales-order numbers from `counters` inside the same transaction,
-  with a row lock, so there are no gaps or duplicates even with two people at once.
-- **Payments:** cash, check (number and date) or bank transfer, with your AR/OR receipt number. A payment is applied
-  to the oldest-due invoices first; you can change the split, and any excess is kept as unapplied. A Manager or Admin
-  can void a payment (for example a bounced check).
-- **Receivables & SOA:** AR aging (current / 1–30 / 31–60 / 61–90 / over 90 days past due) and a Statement of
-  Account with running balance. Both can be downloaded to Excel; the SOA can also be printed.
-- **Company settings** (Admin): name, address, TIN, site location (printed on the MUR), VAT on/off and rate, and the
-  invoice footer.
-- Billing needs an internet connection; field entry keeps working offline.
+- **Company settings** (Admin): name, address, TIN, site location (printed on the MUR), and whether **Mobile
+  Automation** is available for the loader bucket form.
 
 ## Alerts and reports
 

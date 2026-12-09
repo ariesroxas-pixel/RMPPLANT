@@ -9,11 +9,23 @@ import {
   buildLoaderEntry,
   buildWaste,
   deliveryInput,
+  buildIssuance,
+  buildTonnesProduction,
+  issuanceInput,
+  tonnesInput,
   duplicateQdrNumbers,
   haulingInput,
   ledgerDeltas,
   loaderInput,
   normalizeQdr,
+  AGGREGATE_SLOTS,
+  BOULDER_SLOTS,
+  aggregateFormInput,
+  boulderFormInput,
+  buildAggregateForm,
+  buildBoulderForm,
+  buildWithdrawalSlip,
+  withdrawalSlipInput,
 } from "./entries";
 
 const TODAY = "2026-12-01";
@@ -27,6 +39,7 @@ const m = (code: string, type: Material["type"], bucketCapacity: number, unitWei
   unitWeight,
   sellingPrice: 0,
   reorderPoint: 0,
+  criticalLevel: 0,
   active: true,
 });
 
@@ -62,6 +75,7 @@ describe("inputs", () => {
   it("normalizes Q.DR# and plate numbers", () => {
     const input = deliveryInput(TODAY).parse({
       date: TODAY,
+      poNumber: " po 1 ",
       supplierCode: "SUP",
       qdrNumber: "  qdr  012345 ",
       plateNumber: "abc  1234",
@@ -75,7 +89,7 @@ describe("inputs", () => {
   });
 
   it("rejects future dates and missing Q.DR#", () => {
-    const base = { supplierCode: "S", plateNumber: "X1", materialCode: "BOULDERS", quantity: 1 };
+    const base = { poNumber: "P1", supplierCode: "S", plateNumber: "X1", materialCode: "BOULDERS", quantity: 1 };
     expect(deliveryInput(TODAY).safeParse({ ...base, date: "2026-12-02", qdrNumber: "1" }).success).toBe(false);
     expect(deliveryInput(TODAY).safeParse({ ...base, date: TODAY, qdrNumber: "  " }).success).toBe(false);
   });
@@ -181,11 +195,46 @@ describe("hauling", () => {
   });
 });
 
+describe("Mobile Automation and withdrawals", () => {
+  it("converts tonnes to cu.m with the unit weight", () => {
+    const g1 = [...materials.values()].find((m) => m.type === "product")!;
+    const entry = buildTonnesProduction(
+      tonnesInput(TODAY).parse({ date: TODAY, operatorCode: "OP", materialCode: g1.code, tons: 24 }),
+      materials,
+    );
+    expect(entry).toMatchObject({ method: "tonnes", tons: 24, buckets: null });
+    expect(entry.quantity).toBeCloseTo(24 / g1.unitWeight, 3);
+  });
+
+  it("issues part of an RS line, in tons or cu.m, never more than what's left", () => {
+    const g1 = [...materials.values()].find((m) => m.type === "product")!;
+    const rs = {
+      id: "r1",
+      docType: "RS" as const,
+      docNumber: "RS-1",
+      unitCode: "BATCHING",
+      status: "open",
+      lines: [
+        { materialCode: g1.code, unit: "cu.m" as const, quantity: 20, description: "" },
+        { materialCode: g1.code, unit: "ton" as const, quantity: 16, description: "" },
+      ],
+    };
+    const input = (qty: number) => issuanceInput(TODAY).parse({ date: TODAY, issuedQty: qty });
+    expect(buildIssuance(input(12), rs, 0, 20, materials).quantity).toBe(12);
+    const tons = buildIssuance(input(g1.unitWeight * 5), rs, 1, 16, materials);
+    expect(tons.quantity).toBeCloseTo(5, 3);
+    expect(ledgerDeltas(tons)).toEqual([{ materialCode: g1.code, quantity: -tons.quantity }]);
+    expect(() => buildIssuance(input(9), rs, 0, 8, materials)).toThrow(/Only 8/);
+    expect(() => buildIssuance(input(1), { ...rs, status: "closed" }, 0, 8, materials)).toThrow(/closed/);
+  });
+});
+
 describe("deliveries and duplicates", () => {
   it("adds raw material to stock", () => {
     const entry = buildDelivery(
       deliveryInput(TODAY).parse({
         date: TODAY,
+        poNumber: "P1",
         supplierCode: "S",
         qdrNumber: "1",
         plateNumber: "X",
@@ -201,5 +250,87 @@ describe("deliveries and duplicates", () => {
     expect(duplicateQdrNumbers([{ qdrNumber: "1" }, { qdrNumber: "2" }, { qdrNumber: "1" }, {}])).toEqual(
       new Set(["1"]),
     );
+  });
+});
+
+describe("coded forms", () => {
+  it("hour slots follow the printed forms", () => {
+    expect(BOULDER_SLOTS[0]).toEqual({ key: "07", label: "7:00am - 8:00am" });
+    expect(BOULDER_SLOTS[5].label).toBe("12:00pm - 1:00pm");
+    expect(BOULDER_SLOTS[23].label).toBe("6:00am - 7:00am");
+    expect(AGGREGATE_SLOTS[0].key).toBe("08");
+    expect(AGGREGATE_SLOTS[16].label).toBe("12:00am - 1:00am");
+  });
+
+  it("F-PR-3.3: totals the hourly buckets into one crusher-feed entry", () => {
+    const input = boulderFormInput(TODAY).parse({
+      formNumber: " lbb 12 ",
+      date: TODAY,
+      operatorCode: "OP",
+      materialCode: "BOULDERS",
+      hours: [
+        { slot: "07", buckets: 6, note: "" },
+        { slot: "08", buckets: 0, note: "" },
+        { slot: "09", buckets: 4.5, note: "Breakdown" },
+      ],
+    });
+    const entry = buildBoulderForm(input, materials);
+    expect(entry).toMatchObject({ type: "feed", formNumber: "LBB 12", buckets: 10.5, quantity: 18.9 });
+    expect(entry.hours).toEqual([
+      { slot: "07", buckets: 6, note: "" },
+      { slot: "09", buckets: 4.5, note: "Breakdown" },
+    ]);
+    const empty = { ...input, hours: [{ slot: "07", buckets: 0, note: "" }] };
+    expect(boulderFormInput(TODAY).safeParse(empty).success).toBe(false);
+    expect(boulderFormInput(TODAY).safeParse({ ...input, formNumber: "" }).success).toBe(false);
+  });
+
+  it("F-PR-3.4: one production entry per material with buckets", () => {
+    const input = aggregateFormInput(TODAY).parse({
+      formNumber: "LBA-7",
+      date: TODAY,
+      operatorCode: "OP",
+      hours: [
+        { slot: "08", counts: { G1: 3, S1: 0 }, note: "" },
+        { slot: "09", counts: { G1: 2, S1: 4 }, note: "rain" },
+      ],
+    });
+    const entries = buildAggregateForm(input, materials);
+    expect(entries.map((e) => [e.materialCode, e.buckets, e.quantity])).toEqual([
+      ["G1", 5, 7.5],
+      ["S1", 4, 5.6],
+    ]);
+    expect(entries[1].hours).toEqual([{ slot: "09", buckets: 4, note: "rain" }]);
+    expect(() =>
+      buildAggregateForm({ ...input, hours: [{ slot: "08", counts: { BOULDERS: 2 }, note: "" }] }, materials),
+    ).toThrow(EntryError);
+  });
+
+  it("F-IM-2.1b: weighed in tonnes, out of stock in cu.m, RS/PO balance in the line unit", () => {
+    const rs = {
+      id: "r1",
+      docType: "RS" as const,
+      docNumber: "RS-1",
+      unitCode: "BATCHING",
+      status: "open",
+      lines: [
+        { materialCode: "S1", unit: "cu.m" as const, quantity: 20, description: "" },
+        { materialCode: "S1", unit: "ton" as const, quantity: 16, description: "" },
+      ],
+    };
+    const input = withdrawalSlipInput(TODAY).parse({
+      slipNumber: "rmp-05701",
+      date: TODAY,
+      tons: 8,
+      length: 4,
+      width: null,
+      height: null,
+    });
+    const cum = buildWithdrawalSlip(input, rs, 0, 20, materials);
+    expect(cum).toMatchObject({ slipNumber: "RMP-05701", tons: 8, unitWeight: 1.6, quantity: 5, issuedQty: 5 });
+    const ton = buildWithdrawalSlip(input, rs, 1, 16, materials);
+    expect(ton).toMatchObject({ unit: "ton", issuedQty: 8, quantity: 5 });
+    expect(() => buildWithdrawalSlip(input, rs, 0, 4, materials)).toThrow(/Only 4/);
+    expect(withdrawalSlipInput(TODAY).safeParse({ ...input, slipNumber: "" }).success).toBe(false);
   });
 });

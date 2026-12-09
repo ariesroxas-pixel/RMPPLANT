@@ -6,6 +6,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useAuth, useCurrentUser } from "@/components/AuthProvider";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { ConnectionStatus } from "@/components/ConnectionStatus";
+import { Avatar } from "@/components/shell/Avatar";
+import { APP_NAME, APP_TAGLINE, BigBenLogo } from "@/components/shell/Brand";
+import { Clock } from "@/components/shell/Clock";
+import { Icon } from "@/components/shell/icons";
 import { Alert, Button, Spinner } from "@/components/ui";
 import { navigationFor } from "@/lib/navigation";
 import { roleLabels } from "@/lib/roles";
@@ -109,80 +113,97 @@ function AppShell({ children }: { children: ReactNode }) {
     const target = normalize(href);
     return target === "/" ? current === "/" : current === target || current.startsWith(`${target}/`);
   };
+  const position = profile.position || roleLabels(profile.roles).join(" · ");
 
   return (
     <div className="flex min-h-full flex-1 flex-col md:flex-row">
-      <div className="flex items-center justify-between bg-slate-900 px-4 py-3 text-white md:hidden print:hidden">
-        <Link href="/" className="font-semibold">
-          CP Inventory
+      <div className="flex items-center justify-between bg-brand-900 px-4 py-2 text-white md:hidden print:hidden">
+        <Link href="/" className="flex items-center gap-2">
+          <span className="rounded-md bg-white px-1.5 py-1">
+            <BigBenLogo className="h-6 w-auto" />
+          </span>
+          <span className="font-semibold">{APP_NAME}</span>
         </Link>
         <button
           type="button"
-          className="rounded border border-slate-600 px-2 py-1 text-sm"
+          className="rounded-md border border-white/30 p-1.5"
+          aria-label="Menu"
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((open) => !open)}
         >
-          Menu
+          <Icon name="menu" />
         </button>
       </div>
       <aside
-        className={`${menuOpen ? "block" : "hidden"} w-full shrink-0 print:hidden border-b border-slate-200 bg-slate-900 text-slate-200 md:block md:w-64 md:border-r md:border-b-0`}
+        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col bg-brand-900 text-brand-50 md:sticky md:top-0 md:flex md:h-screen md:w-64 print:hidden`}
       >
-        <div className="hidden px-5 py-5 md:block">
-          <Link href="/" className="text-lg font-semibold text-white">
-            CP Inventory
-          </Link>
-        </div>
-        <nav aria-label="Main" className="space-y-5 px-3 pb-6 md:pt-0">
+        <Link
+          href="/"
+          className="mx-3 mt-4 mb-2 hidden flex-col items-center rounded-xl bg-white px-3 py-3 text-center md:flex"
+        >
+          <BigBenLogo className="h-11 w-auto" />
+          <span className="mt-1 text-base font-extrabold tracking-wide text-brand-900">{APP_NAME}</span>
+          <span className="text-[10px] leading-tight font-medium tracking-wide text-slate-500 uppercase">
+            {APP_TAGLINE}
+          </span>
+        </Link>
+        <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
           {groups.map((group) => (
             <div key={group.label}>
-              <p className="px-2 pb-1 text-xs font-semibold tracking-wide text-slate-400 uppercase">{group.label}</p>
-              <ul>
-                {group.items.map((item) =>
-                  item.comingInPhase ? (
-                    <li
-                      key={item.href}
-                      className="flex items-center justify-between rounded px-2 py-1.5 text-sm text-slate-500"
-                      title={`Coming in Phase ${item.comingInPhase}`}
-                    >
-                      {item.label}
-                      <span className="shrink-0 pl-2 text-[10px] tracking-wide whitespace-nowrap uppercase">
-                        Phase {item.comingInPhase}
-                      </span>
-                    </li>
-                  ) : (
+              <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-brand-200/60 uppercase">
+                {group.label}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const current = isCurrent(item.href);
+                  return (
                     <li key={item.href}>
                       <Link
                         href={item.href}
                         onClick={() => setMenuOpen(false)}
-                        aria-current={isCurrent(item.href) ? "page" : undefined}
-                        className={`block rounded px-2 py-1.5 text-sm ${
-                          isCurrent(item.href) ? "bg-slate-700 text-white" : "hover:bg-slate-800 hover:text-white"
+                        aria-current={current ? "page" : undefined}
+                        className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${
+                          current
+                            ? "bg-amber-500 font-semibold text-slate-900"
+                            : "text-brand-50/90 hover:bg-white/10 hover:text-white"
                         }`}
                       >
+                        <Icon name={item.icon} className="h-[18px] w-[18px] shrink-0" />
                         {item.label}
                       </Link>
                     </li>
-                  ),
-                )}
+                  );
+                })}
               </ul>
             </div>
           ))}
         </nav>
+        <div className="border-t border-white/10 p-3">
+          <div className="flex items-center gap-3 rounded-lg bg-white/5 px-3 py-2.5">
+            <Avatar name={profile.displayName} size="sm" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-sm font-semibold text-white">{profile.displayName}</div>
+              <div className="truncate text-xs text-brand-100/70" title={position}>
+                {position}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="rounded-md p-1.5 text-brand-100/80 hover:bg-white/10 hover:text-white"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <Icon name="logout" className="h-[18px] w-[18px]" />
+            </button>
+          </div>
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 print:hidden">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5 print:hidden">
           <ConnectionStatus />
-          <div className="flex items-center gap-3">
-            <div className="text-right text-sm leading-tight">
-              <div className="font-medium">{profile.displayName}</div>
-              <div className="text-xs text-slate-500">{roleLabels(profile.roles).join(" · ")}</div>
-            </div>
-            <Button variant="secondary" onClick={() => signOut()}>
-              Sign out
-            </Button>
-          </div>
+          <Clock />
         </header>
         <LocalDatabaseWarning />
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>

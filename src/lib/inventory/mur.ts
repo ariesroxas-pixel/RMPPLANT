@@ -57,6 +57,8 @@ export interface MurNames {
   operators: Map<string, string>;
   haulers: Map<string, string>;
   mixes: Map<string, string>;
+  /** Plants and project sites that withdraw aggregates. */
+  requestingUnits?: Map<string, string>;
 }
 
 const REASONS: Record<string, string> = {
@@ -112,7 +114,13 @@ function movementsFor(entry: LedgerEntry, materialCode: string, names: MurNames)
           ...blank(entry.date, entry.type === "feed" ? "out" : "in", entry.quantity),
           party: name(names.operators, entry.operatorCode),
           buckets: entry.buckets,
-          remarks: [entry.equipment && `Loader ${entry.equipment}`, entry.remarks].filter(Boolean).join("; "),
+          remarks: [
+            entry.method === "tonnes" ? `Mobile Automation ${formatQty(entry.tons)} t` : "",
+            entry.equipment && `Loader ${entry.equipment}`,
+            entry.remarks,
+          ]
+            .filter(Boolean)
+            .join("; "),
         },
       ];
     case "waste":
@@ -156,6 +164,24 @@ function movementsFor(entry: LedgerEntry, materialCode: string, names: MurNames)
           plateNumber: entry.plateNumber,
           remarks: [
             entry.basis === "weighbridge" ? `Weighbridge ${formatQty(entry.weighbridgeTons)} t` : "",
+            entry.remarks,
+          ]
+            .filter(Boolean)
+            .join("; "),
+        },
+      ];
+    case "issuance":
+      if (entry.materialCode !== materialCode) return [];
+      return [
+        {
+          ...blank(entry.date, "out", entry.quantity),
+          party: name(names.requestingUnits ?? new Map(), entry.unitCode),
+          qdrNumber: entry.slipNumber,
+          customerPo: `${entry.docType}# ${entry.docNumber}`,
+          plateNumber: entry.plateNumber,
+          remarks: [
+            entry.unit === "ton" ? `${formatQty(entry.issuedQty)} t` : "",
+            entry.receivedBy && `Received by ${entry.receivedBy}`,
             entry.remarks,
           ]
             .filter(Boolean)

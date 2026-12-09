@@ -57,7 +57,7 @@ export default function ResetPasswordPage() {
         {(state.status === "signedOut" || (state.status !== "loading" && !linkWorked)) && (
           <>
             <Alert tone="error">This reset link has expired or was already used. Ask for a new one.</Alert>
-            <Link href="/login/" className="text-sm font-medium text-sky-700 underline">
+            <Link href="/login/" className="text-sm font-medium text-brand-700 underline">
               Go to sign in
             </Link>
           </>

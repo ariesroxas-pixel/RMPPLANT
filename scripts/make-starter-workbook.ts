@@ -32,6 +32,7 @@ const MATERIALS: [string, string, Material["type"], Material["murReport"]][] = [
         unitWeight: 0,
         sellingPrice: 0,
         reorderPoint: 0,
+        criticalLevel: 0,
         active: true,
       })),
       materialCosts: new Map(),

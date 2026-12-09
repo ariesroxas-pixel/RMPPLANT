@@ -17,7 +17,7 @@ export function SyncBadge({ status, error, id }: { status: SyncStatus; error?: s
       {id && (
         <button
           type="button"
-          className="text-xs font-medium text-sky-700 underline"
+          className="text-xs font-medium text-brand-700 underline"
           onClick={() => void retryEntry(id)}
         >
           Try again

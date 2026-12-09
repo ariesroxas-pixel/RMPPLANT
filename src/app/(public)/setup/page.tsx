@@ -77,7 +77,7 @@ export default function SetupPage() {
         {status === "done" && (
           <div className="space-y-4">
             <Alert tone="info">Setup is already complete. Ask an administrator for an account.</Alert>
-            <Link href="/login/" className="text-sm font-medium text-sky-700 underline">
+            <Link href="/login/" className="text-sm font-medium text-brand-700 underline">
               Go to sign in
             </Link>
           </div>

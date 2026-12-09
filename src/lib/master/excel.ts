@@ -100,6 +100,7 @@ function rowsFor(key: SheetKey, data: ExportData): (string | number)[][] {
         data.materialCosts.get(m.code) ?? "",
         m.sellingPrice,
         m.reorderPoint,
+        m.criticalLevel ?? 0,
         yesNo(m.active),
       ]);
     case "designMixes":
@@ -156,7 +157,7 @@ function rowsFor(key: SheetKey, data: ExportData): (string | number)[][] {
 export async function buildMasterWorkbook(data: ExportData, options: { includeCosts: boolean }): Promise<ArrayBuffer> {
   const ExcelJS = await loadExcelJS();
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "CP Inventory";
+  workbook.creator = "IM Bigben";
   workbook.created = new Date();
 
   const instructions = workbook.addWorksheet("Instructions");
@@ -179,7 +180,7 @@ export async function buildMasterWorkbook(data: ExportData, options: { includeCo
     sheet.columns = columns.map((c) => ({ header: c.header, key: c.key, width: Math.max(14, c.header.length + 4) }));
     const header = sheet.getRow(1);
     header.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
+    header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F3B35" } };
 
     const keep = def.columns.map((c) => columns.includes(c));
     for (const values of rowsFor(key, data)) sheet.addRow(values.filter((_, i) => keep[i]));

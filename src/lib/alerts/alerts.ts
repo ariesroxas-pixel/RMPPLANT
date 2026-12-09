@@ -135,8 +135,8 @@ export function sendTestEmail(actor: AuditActor, settings: AlertSettings, date: 
     `test-${date}-${Date.now()}`,
     "test",
     date,
-    "CP Inventory test email",
-    `This is a test from CP Inventory, sent by ${actor.name}. Daily alerts will arrive at these addresses.`,
+    "IM Bigben test email",
+    `This is a test from IM Bigben, sent by ${actor.name}. Daily alerts will arrive at these addresses.`,
   );
 }
 

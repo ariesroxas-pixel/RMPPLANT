@@ -61,6 +61,12 @@ export const SHEETS = {
       },
       { header: "Selling Price (PHP/cu.m)", key: "sellingPrice", kind: "number" },
       { header: "Reorder Point (cu.m)", key: "reorderPoint", kind: "number", note: "Low-stock alert level" },
+      {
+        header: "Critical Level (cu.m)",
+        key: "criticalLevel",
+        kind: "number",
+        note: "Dangerously low stock (blank = keep the current level)",
+      },
       { header: "Active", key: "active", kind: "boolean", note: "Yes or No (blank = Yes)" },
     ],
   },
@@ -417,7 +423,11 @@ export function planImport(
   const materials = uniqueById(
     materialRows.flatMap(({ row, values, readable }) => {
       if (!readable) return [];
-      const record = validate(materialSchema, values, SHEETS.materials.name, row, errors);
+      // A sheet without a critical level (older template, or a blank cell) keeps the current one.
+      const current = existing.materials.get(String(values.code ?? "").toUpperCase());
+      const withLevel =
+        values.criticalLevel === undefined && current ? { ...values, criticalLevel: current.criticalLevel } : values;
+      const record = validate(materialSchema, withLevel, SHEETS.materials.name, row, errors);
       return record ? [{ row, record }] : [];
     }),
     (m) => m.code,

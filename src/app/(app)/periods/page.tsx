@@ -43,6 +43,7 @@ function namesFrom(masters: Masters): MurNames {
     operators: names(masters.operators),
     haulers: names(masters.haulers),
     mixes: names(masters.mixes),
+    requestingUnits: names(masters.requestingUnits),
   };
 }
 
@@ -162,7 +163,7 @@ export default function PeriodsPage() {
             <>
               {" "}
               (change it in{" "}
-              <Link href="/settings/" className="text-sky-700 underline">
+              <Link href="/settings/" className="text-brand-700 underline">
                 Company settings
               </Link>
               )

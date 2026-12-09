@@ -13,6 +13,7 @@ const data: ExportData = {
       unitWeight: 1.55,
       sellingPrice: 1200,
       reorderPoint: 100,
+      criticalLevel: 0,
       active: true,
     },
     {
@@ -24,6 +25,7 @@ const data: ExportData = {
       unitWeight: 1.8,
       sellingPrice: 900,
       reorderPoint: 0,
+      criticalLevel: 0,
       active: false,
     },
   ],

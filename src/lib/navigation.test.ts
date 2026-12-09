@@ -10,11 +10,13 @@ const labelsFor = (roles: string[]) =>
 describe("navigationFor", () => {
   it("shows staff only field entry and inventory views", () => {
     const labels = labelsFor(["staff"]);
-    expect(labels).toContain("Deliveries");
-    expect(labels).toContain("Loader bucket forms");
+    expect(labels).toContain("Receive delivery");
+    expect(labels).toContain("Purchase order entry");
+    expect(labels).toContain("Loader bucket form - Aggregates");
+    expect(labels).toContain("Withdrawal slip");
     expect(labels).not.toContain("Users");
     expect(labels).not.toContain("Audit log");
-    expect(labels).not.toContain("Invoices & payments");
+    expect(labels).not.toContain("Company settings");
   });
 
   it("shows the auditor the audit log but not user management", () => {
@@ -22,7 +24,8 @@ describe("navigationFor", () => {
     expect(labels).toContain("Audit log");
     expect(labels).toContain("Adjustments");
     expect(labels).not.toContain("Users");
-    expect(labels).not.toContain("Deliveries");
+    expect(labels).not.toContain("Receive delivery");
+    expect(labels).toContain("Purchase order monitoring");
   });
 
   it("shows admins user management", () => {

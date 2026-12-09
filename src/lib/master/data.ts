@@ -12,6 +12,7 @@ import {
   type Material,
   type Operator,
   type MaterialCost,
+  type RequestingUnit,
   type Supplier,
   type Truck,
 } from "./schemas";
@@ -26,6 +27,7 @@ export const MASTER = {
   operators: { table: "operators", entityType: "operator", label: "operator" },
   trucks: { table: "trucks", entityType: "truck", label: "truck" },
   customers: { table: "customers", entityType: "customer", label: "customer" },
+  requestingUnits: { table: "requesting_units", entityType: "requestingUnit", label: "requesting unit" },
 } as const;
 
 export type MasterKind = keyof typeof MASTER;
@@ -39,6 +41,7 @@ export interface MasterRecordMap {
   operators: Operator;
   trucks: Truck;
   customers: Customer;
+  requestingUnits: RequestingUnit;
 }
 
 export function masterId<K extends MasterKind>(kind: K, record: MasterRecordMap[K]): string {
@@ -107,6 +110,7 @@ const COLLECTIONS: Record<string, { table: string; key: string; order?: string }
   operators: { table: "operators", key: "code", order: "name" },
   trucks: { table: "trucks", key: "id", order: "plate_number" },
   customers: { table: "customers", key: "code", order: "name" },
+  requestingUnits: { table: "requesting_units", key: "code", order: "name" },
 };
 
 export async function loadCollection(name: string): Promise<StoredRecord[]> {

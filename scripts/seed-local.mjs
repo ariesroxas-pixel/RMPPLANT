@@ -21,11 +21,11 @@ const USERS = [
   {
     displayName: "Erwin Escauriaga",
     email: "erwin@demo.local",
-    position: "Inventory Controller",
+    position: "Inventory Controller (RMP)",
     roles: ["admin", "inventoryController", "billing"],
   },
-  { displayName: "Carmela Agustin", email: "carmela@demo.local", position: "MIC Staff / Checker", roles: ["staff"] },
-  { displayName: "Alberto Dela Cruz", email: "alberto@demo.local", position: "MIC Staff / Checker", roles: ["staff"] },
+  { displayName: "Carmela Agustin", email: "carmela@demo.local", position: "MIC Staff", roles: ["staff"] },
+  { displayName: "Alberto Dela Cruz", email: "alberto@demo.local", position: "MIC Staff", roles: ["staff"] },
   {
     displayName: "Mike Renzel Lopez",
     email: "mike@demo.local",
@@ -194,6 +194,29 @@ if (process.argv.includes("--activity")) {
       ["WASTE", 40],
     ].map(([materialCode, quantity]) => ({ materialCode, quantity, asOfDate: "2026-10-31" }));
     await call("import_master", { p_items: [], p_openings: openings });
+    // A purchase order for the boulders, and a requisition slip from the batching plant.
+    await call("save_purchase_order", {
+      p: {
+        poNumber: "PO-SAMPLE-001",
+        supplierCode: "SAMPLE-ROCK",
+        date: "2026-11-01",
+        lines: [{ materialCode: "BOULDERS", quantity: 600 }],
+        notes: "SAMPLE",
+      },
+    });
+    const rsId = await call("save_requisition", {
+      p: {
+        docType: "RS",
+        docNumber: "RS-SAMPLE-001",
+        unitCode: "BATCHING",
+        date: "2026-11-01",
+        dateNeeded: "2026-11-30",
+        requestedBy: "Sample Requester",
+        approvedBy: "Sample Approver",
+        lines: [{ materialCode: "G1", description: "Gravel G1", quantity: 200, unit: "cu.m" }],
+        notes: "SAMPLE",
+      },
+    });
     const writes = [];
     for (let day = 2; day <= 28; day += 1) {
       const date = `2026-11-${String(day).padStart(2, "0")}`;
@@ -204,6 +227,7 @@ if (process.argv.includes("--activity")) {
           type: "delivery",
           date,
           remarks: "",
+          poNumber: "PO-SAMPLE-001",
           supplierCode: "SAMPLE-ROCK",
           qdrNumber: `D11${d}`,
           plateNumber: "RKS 3344",
@@ -225,6 +249,11 @@ if (process.argv.includes("--activity")) {
             bucketCapacity: 1.8,
             unitWeight: 1.6,
             quantity: 36,
+            formNumber: `LBB-11${d}`,
+            hours: [
+              { slot: "07", buckets: 12, note: "" },
+              { slot: "08", buckets: 8, note: "Crusher stopped 10 mins" },
+            ],
           },
         ]);
         writes.push([
@@ -240,6 +269,11 @@ if (process.argv.includes("--activity")) {
             bucketCapacity: 1.5,
             unitWeight: 1.55,
             quantity: 18,
+            formNumber: `LBA-11${d}`,
+            hours: [
+              { slot: "08", buckets: 7, note: "" },
+              { slot: "09", buckets: 5, note: "" },
+            ],
           },
         ]);
       }
@@ -247,22 +281,31 @@ if (process.argv.includes("--activity")) {
         writes.push([
           null,
           {
-            type: "hauling",
+            type: "issuance",
             date,
             remarks: "",
-            customerCode: "SAMPLE-BUILD",
-            customerPo: "PO-2026-118",
-            qdrNumber: `H11${d}`,
-            haulerCode: "SAMPLE-HAUL",
-            truckId: "SMP1001",
-            plateNumber: "SMP 1001",
+            requisitionId: rsId,
+            docType: "RS",
+            docNumber: "RS-SAMPLE-001",
+            unitCode: "BATCHING",
+            lineIndex: 0,
             materialCode: "G1",
-            truckVolume: 12,
-            unitWeight: 1.55,
-            weighbridgeTons: null,
-            basis: "truck-volume",
-            variance: 0,
+            unit: "cu.m",
+            issuedQty: 12,
             quantity: 12,
+            tons: 18.6,
+            unitWeight: 1.55,
+            slipNumber: `RMP-0${5700 + day}`,
+            plateNumber: "SMP 1001",
+            driver: "Sample Driver",
+            helper: "",
+            addressProject: "Batching Plant",
+            length: null,
+            width: null,
+            height: null,
+            checkedBy: "MIC",
+            approvedBy: "Prod'n Supv",
+            receivedBy: "Sample Driver",
           },
         ]);
       }
@@ -327,7 +370,8 @@ if (process.argv.includes("--activity")) {
         site_location: "Sample site",
         vat_enabled: false,
         vat_rate: 12,
-        invoice_footer: "Please make checks payable to Sample Crushing Plant Co.",
+        invoice_footer: "",
+        mobile_automation_enabled: false,
       },
     });
     console.log("Seeded SAMPLE company settings.");

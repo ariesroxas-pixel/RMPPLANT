@@ -4,17 +4,16 @@ export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "CP Inventory — Crushing Plant",
-    short_name: "CP Inventory",
-    description: "Crushing plant inventory, hauling and billing.",
+    name: "IM Bigben — Raw Material Plant Inventory Management System",
+    short_name: "IM Bigben",
+    description: "Raw Material Plant Inventory Management System: receiving, production and issuance.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f8fafc",
-    theme_color: "#1e293b",
+    background_color: "#0f3b35",
+    theme_color: "#0f3b35",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
-      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
     ],
   };
 }

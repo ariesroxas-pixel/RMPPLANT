@@ -1,4 +1,20 @@
-# Crushing Plant Inventory System — Project Scope (v4)
+# Crushing Plant Inventory System — Project Scope (v4, with the v2 app changes of December 2026)
+
+> **v2 changes (December 2026) — these replace the billing and customer-hauling parts below.**
+>
+> - **Billing removed:** no sales orders, invoices, payments, SOA or AR aging. Old records stay in the database.
+> - **Receiving:** Purchase order entry (MIC staff) → Receive delivery by PO# (supplier DR cu.m added to RMP Plant
+>   stock and deducted from the PO) → PO monitoring → Receiving log report.
+> - **Production:** Hauling = raw materials hauled to the crusher (date consumed, buckets, converted volume deducted).
+>   Loader bucket form = daily finished-goods output (date produced, operator, buckets, converted volume added), or
+>   tonnes from **Mobile Automation** (its own system; an option turned on in Company settings). Waste and blending
+>   stay. Production summary report.
+> - **Conversion factors** (bucket → cu.m, tonnes → cu.m via unit weight) change over time; only **Admin** changes them.
+> - **Issuance:** RS for Batching Plant / Asphalt Plant / Concrete Product Solutions, PO for project sites (RS/PO #,
+>   items with qty and unit, date needed, requested by, approved by), entered by Staff. Withdrawals by RS#/PO#, partial
+>   issue allowed. Issuance monitoring.
+> - **Dashboard:** on-hand stock per material, Boulders deliveries per day, production per day per finished good,
+>   reorder point and **critical level** per material.
 
 Status: **Final draft. Awaiting approval.** No code has been written yet.
 Changes from v3: design mix % by volume, weighbridge replaces truck volume, VAT off by default, named users and role assignments (§5), RCA uses the F-IM-1.2c form code, data entry on office desktops, billing done by Aries and Erwin.
@@ -268,4 +284,5 @@ Each phase ends with a working app that you review before the next phase starts.
 | 40 | Database moved from Firebase to **Supabase Free plan**: Postgres with row-level security; all writes through audited database functions |
 | 41 | Offline: the app's **own offline queue** for field entries; refused entries shown as "Not saved"; master data and billing need a connection |
 | 42 | Hosting on **Cloudflare Pages**; GitHub Actions applies database migrations before each deploy |
+| 44 | v2: billing removed; receiving by PO; hauling = raw materials to the crusher; issuance by RS (plants) / PO (project sites) with partial withdrawals; Mobile Automation tonnes as an option; Admin-only conversion factors; critical level per material |
 | 43 | Pre-launch audit: the database works out entry quantities, blend components, invoice quantities and VAT itself; nothing may be dated on or before the last closed month; a haul on an invoice can't be reversed; first-run setup only for an email listed in `app_private.setup_emails` |

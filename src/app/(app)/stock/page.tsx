@@ -194,7 +194,7 @@ export default function StockPage() {
               {(can("requestAdjustments") || can("approveAdjustments")) && (
                 <p>
                   Fix wrong entries or counts in{" "}
-                  <Link href="/adjustments/" className="font-medium text-sky-700 underline">
+                  <Link href="/adjustments/" className="font-medium text-brand-700 underline">
                     Adjustments
                   </Link>
                   .

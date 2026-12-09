@@ -54,6 +54,9 @@ export async function ensureUsers(): Promise<void> {
 }
 
 const TABLES = [
+  "requisitions",
+  "purchase_orders",
+  "requesting_units",
   "invoiced_hauls",
   "payments",
   "invoices",
@@ -189,6 +192,8 @@ export const MATERIAL = (code: string, type: string, extra: Record<string, unkno
   ...extra,
 });
 
+export const PO_ID = "77777777-7777-4777-8777-777777777777";
+
 /** Standard master data used by several test files. */
 export async function seedMasters(): Promise<void> {
   await seed("materials", [
@@ -208,6 +213,17 @@ export async function seedMasters(): Promise<void> {
   await seed("customers", [
     { code: "C1", name: "Customer" },
     { code: "C2", name: "Other customer" },
+  ]);
+  await seed("purchase_orders", {
+    id: PO_ID,
+    po_number: "PO-1",
+    supplier_code: "SUP",
+    date: "2026-11-01",
+    lines: [{ materialCode: "BOULDERS", quantity: 1000 }],
+  });
+  await seed("requesting_units", [
+    { code: "BATCHING", name: "Batching Plant", kind: "plant" },
+    { code: "SITE1", name: "Project Site 1", kind: "project" },
   ]);
   await seed("design_mixes", {
     code: "BC",

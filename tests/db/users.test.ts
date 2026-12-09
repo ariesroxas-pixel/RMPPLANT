@@ -205,3 +205,19 @@ describe("no direct writes", () => {
     await hidden((await as(PEOPLE.carmela)).from("audit_logs").select("id"));
   });
 });
+
+describe("login page quick select", () => {
+  it("lists active users (names, positions, usernames) to anyone, and resolves one username to its email", async () => {
+    await seedProfiles();
+    const { data, error } = await anon().rpc("login_accounts");
+    expect(error).toBeNull();
+    const rows = data as { display_name: string; username: string }[];
+    expect(rows.map((r) => r.username)).toEqual(["aries", "erwin", "iconly", "carmela", "mike", "billingonly"]);
+    expect(rows.some((r) => r.username === "formeradmin")).toBe(false);
+    expect(Object.keys(rows[0]).sort()).toEqual(["display_name", "position", "roles", "username"]);
+
+    expect((await anon().rpc("login_email", { p_username: " Carmela " })).data).toBe("carmela@test.local");
+    expect((await anon().rpc("login_email", { p_username: "formeradmin" })).data).toBeNull();
+    expect((await anon().rpc("login_email", { p_username: "nobody" })).data).toBeNull();
+  });
+});

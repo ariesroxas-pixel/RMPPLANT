@@ -13,6 +13,7 @@ const material = (code: string, type: Material["type"], murReport: Material["mur
   unitWeight: 1.6,
   sellingPrice: 0,
   reorderPoint: 0,
+  criticalLevel: 0,
   active: true,
 });
 

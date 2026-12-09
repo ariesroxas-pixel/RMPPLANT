@@ -15,6 +15,7 @@ import {
   materialSchema,
   operatorSchema,
   plateId,
+  requestingUnitSchema,
   supplierSchema,
   truckSchema,
   type Customer,
@@ -22,6 +23,7 @@ import {
   type Hauler,
   type Material,
   type Operator,
+  type RequestingUnit,
   type Supplier,
   type Truck,
 } from "../master/schemas";
@@ -41,6 +43,7 @@ export interface Masters {
   trucks: Map<string, Truck>;
   operators: Map<string, Operator>;
   mixes: Map<string, DesignMix>;
+  requestingUnits: Map<string, RequestingUnit>;
 }
 
 function toMap<T>(records: { id: string; data: Record<string, unknown> }[] | null, parse: (d: unknown) => T) {
@@ -56,10 +59,13 @@ export function useMasters(): Masters {
   const trucks = useCollection("trucks", "plateNumber");
   const operators = useCollection("operators", "name");
   const mixes = useCollection("designMixes", "code");
+  const units = useCollection("requestingUnits", "name");
 
   return useMemo(
     () => ({
-      ready: [materials, suppliers, customers, haulers, trucks, operators, mixes].every((s) => s.records !== null),
+      ready: [materials, suppliers, customers, haulers, trucks, operators, mixes, units].every(
+        (s) => s.records !== null,
+      ),
       materials: toMap(materials.records, (d) => materialSchema.parse(d)),
       suppliers: toMap(suppliers.records, (d) => supplierSchema.parse(d)),
       customers: toMap(customers.records, (d) => customerSchema.parse(d)),
@@ -72,8 +78,9 @@ export function useMasters(): Masters {
       ),
       operators: toMap(operators.records, (d) => operatorSchema.parse(d)),
       mixes: toMap(mixes.records, (d) => designMixSchema.parse(d)),
+      requestingUnits: toMap(units.records, (d) => requestingUnitSchema.parse(d)),
     }),
-    [materials, suppliers, customers, haulers, trucks, operators, mixes],
+    [materials, suppliers, customers, haulers, trucks, operators, mixes, units],
   );
 }
 

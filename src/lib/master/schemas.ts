@@ -73,6 +73,8 @@ export const materialSchema = z.object({
   unitWeight: positive("Unit weight (t per cu.m)"),
   sellingPrice: nonNegative("Selling price"),
   reorderPoint: nonNegative("Reorder point"),
+  /** Below this the stock is critical (should be lower than the reorder point). */
+  criticalLevel: nonNegative("Critical level").default(0),
   active: z.boolean(),
 });
 export type Material = z.infer<typeof materialSchema>;
@@ -131,6 +133,16 @@ export type Hauler = z.infer<typeof haulerSchema>;
 /** Loader operators named on the loader bucket form (they don't sign in). */
 export const operatorSchema = z.object({ code, name: name("Name"), active: z.boolean() });
 export type Operator = z.infer<typeof operatorSchema>;
+
+/** Who withdraws aggregates: plants (requisition slip, RS) or project sites (purchase order, PO). */
+export const REQUESTING_UNIT_KINDS = ["plant", "project"] as const;
+export const requestingUnitSchema = z.object({
+  code,
+  name: name("Name"),
+  kind: z.enum(REQUESTING_UNIT_KINDS, { error: "Choose plant or project site." }),
+  active: z.boolean(),
+});
+export type RequestingUnit = z.infer<typeof requestingUnitSchema>;
 
 export const customerSchema = z.object({
   code,

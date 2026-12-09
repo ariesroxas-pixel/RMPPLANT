@@ -265,9 +265,7 @@ export function digestMessage(d: DigestInput): { subject: string; message: strin
   if (d.pendingApprovals) lines.push(`${d.pendingApprovals} adjustment request(s) waiting for approval.`, "");
   const count = d.negative.length + d.low.length + d.duplicates.length;
   return {
-    subject: `CP Inventory daily alerts ${d.date}: ${count} item${count === 1 ? "" : "s"} to review`,
-    message: [`Daily alerts for ${d.date}.`, "", ...lines, "Open CP Inventory > Stock balances for details."].join(
-      "\n",
-    ),
+    subject: `IM Bigben daily alerts ${d.date}: ${count} item${count === 1 ? "" : "s"} to review`,
+    message: [`Daily alerts for ${d.date}.`, "", ...lines, "Open IM Bigben > Stock balances for details."].join("\n"),
   };
 }

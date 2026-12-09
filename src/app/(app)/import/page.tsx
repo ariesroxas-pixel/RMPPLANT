@@ -125,7 +125,7 @@ export default function ImportPage() {
           </Button>
           <p className="mt-3 text-sm text-slate-600">
             Setting up for the first time?{" "}
-            <a href="/templates/CP-Inventory-starter.xlsx" download className="font-medium text-sky-700 underline">
+            <a href="/templates/CP-Inventory-starter.xlsx" download className="font-medium text-brand-700 underline">
               Download the starter workbook
             </a>{" "}
             with the plant&apos;s eight materials already listed; fill in the yellow cells.
