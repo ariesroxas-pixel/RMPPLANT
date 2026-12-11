@@ -374,7 +374,15 @@ export function boulderFormInput(today: string) {
 }
 export type BoulderFormInput = z.infer<ReturnType<typeof boulderFormInput>>;
 
-/** F-PR-3.4: finished aggregates loaded out, full buckets per material per hour. */
+const dayTotal = z
+  .number({ error: "The day's total must be a number." })
+  .min(0, "The day's total can't be negative.")
+  .max(100_000, "The day's total looks too large.");
+
+/**
+ * F-PR-3.4: finished aggregates loaded out. Encoded at the end of the day: one total per
+ * material, in full loader buckets or in tonnes from Mobile Automation.
+ */
 export function aggregateFormInput(today: string) {
   return z
     .object({
@@ -383,22 +391,10 @@ export function aggregateFormInput(today: string) {
       operatorCode: required("Operator"),
       equipment: text(30),
       measure,
-      hours: z
-        .array(
-          z.object({
-            slot: slotKey,
-            counts: z.record(z.string(), hourValue),
-            note: text(200),
-          }),
-        )
-        .max(24)
-        .superRefine(checkHours),
+      totals: z.record(z.string(), dayTotal),
       remarks: text(200),
     })
-    .refine(
-      (v) => v.hours.some((h) => Object.values(h.counts).some((n) => n > 0)),
-      "Enter the quantity for at least one hour.",
-    );
+    .refine((v) => Object.values(v.totals).some((n) => n > 0), "Enter the day's total for at least one material.");
 }
 export type AggregateFormInput = z.infer<ReturnType<typeof aggregateFormInput>>;
 
@@ -796,17 +792,15 @@ export function buildBoulderForm(input: BoulderFormInput, materials: Map<string,
   };
 }
 
-/** F-PR-3.4 → one production entry per material that has a quantity, all under the same LBA#. */
+/** F-PR-3.4 → one production entry per material that has a day's total, all under the same LBA#. */
 export function buildAggregateForm(
   input: AggregateFormInput,
   materials: Map<string, Material>,
   formGroup: string = newFormGroup(),
 ): LoaderEntry[] {
-  const codes = [...new Set(input.hours.flatMap((h) => Object.keys(h.counts)))];
   const entries: LoaderEntry[] = [];
-  for (const code of codes) {
-    const rows = input.hours.map((h) => ({ slot: h.slot, value: h.counts[code] ?? 0, note: h.note }));
-    const { hours, total } = keptHours(rows, input.measure);
+  for (const [code, value] of Object.entries(input.totals)) {
+    const total = roundQty(value);
     if (!(total > 0)) continue;
     const m = material(materials, code, ["product", "byproduct"], "production");
     entries.push({
@@ -818,11 +812,10 @@ export function buildAggregateForm(
       equipment: input.equipment,
       materialCode: m.code,
       ...measured(m, input.measure, total),
-      hours,
       remarks: input.remarks,
     });
   }
-  if (entries.length === 0) throw new EntryError("Enter the quantity for at least one hour.");
+  if (entries.length === 0) throw new EntryError("Enter the day's total for at least one material.");
   return entries;
 }
 

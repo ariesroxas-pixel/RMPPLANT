@@ -38,9 +38,10 @@ const GUIDES: Guide[] = [
           <L href="/suppliers/">Suppliers, trucks &amp; operators</L> fill in L × W × H when the plate is typed.
         </li>
         <li>
-          <strong>Production:</strong> choose Loader bucket or Mobile Automation first; then the hourly grid shows.
-          Encode the day&apos;s waste first; the <L href="/production-summary/">Production summary</L> shows each
-          aggregate as a % of (boulders hauled − waste).
+          <strong>Production:</strong> choose Loader bucket or Mobile Automation first. Boulders (LBB#) are counted per
+          hour; aggregates (LBA#) are encoded at the end of the day as one total per material. Encode the day&apos;s
+          waste first; the <L href="/production-summary/">Production summary</L> shows each aggregate as a % of
+          (boulders hauled − waste).
         </li>
         <li>
           <strong>PO:</strong> price per item and RS# reference; find a PO# in{" "}
@@ -128,10 +129,10 @@ const GUIDES: Guide[] = [
             The day&apos;s total is taken out of stock.
           </li>
           <li>
-            <L href="/loader-forms/">Loader bucket form - Aggregates</L> (F-PR-3.4): type the LBA#, date and operator,
-            then the full buckets (or tonnes) of G1, G3/4, G3/8 and S1 for each hour (8:00am to 8:00am). Each
-            material&apos;s total is added to stock. When Mobile Automation is turned on, you can type its tonnes
-            instead. Waste estimates and blending are on the same page.
+            <L href="/loader-forms/">Loader bucket form - Aggregates</L> (F-PR-3.4): encoded at the end of the day.
+            Choose Loader bucket or Mobile Automation (tonnes), then type the day&apos;s total of G1, G3/4, G3/8 and S1.
+            Each material&apos;s total is added to stock; the LBA# is given automatically. Waste estimates and blending
+            are on the same page.
           </li>
           <li>
             See totals per day in the <L href="/production-summary/">Production summary</L>.

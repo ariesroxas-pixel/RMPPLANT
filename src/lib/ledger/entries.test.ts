@@ -329,32 +329,28 @@ describe("coded forms", () => {
     expect(buildBoulderForm(auto, materials).formNumber).toBe("");
   });
 
-  it("F-PR-3.4: one production entry per material with buckets", () => {
+  it("F-PR-3.4: one production entry per material from the day's total", () => {
     const input = aggregateFormInput(TODAY).parse({
       formNumber: "LBA-7",
       date: TODAY,
       operatorCode: "OP",
       measure: "buckets",
-      hours: [
-        { slot: "08", counts: { G1: 3, S1: 0 }, note: "" },
-        { slot: "09", counts: { G1: 2, S1: 4 }, note: "rain" },
-      ],
+      totals: { G1: 5, S1: 4, "AGG-34": 0 },
     });
     const entries = buildAggregateForm(input, materials);
     expect(entries.map((e) => [e.materialCode, e.buckets, e.quantity])).toEqual([
       ["G1", 5, 7.5],
       ["S1", 4, 5.6],
     ]);
-    expect(entries[1].hours).toEqual([{ slot: "09", buckets: 4, note: "rain" }]);
+    expect(entries[0].hours).toBeUndefined();
     expect(entries[0].formGroup).toBeUndefined();
+    expect(aggregateFormInput(TODAY).safeParse({ ...input, totals: { G1: 0 } }).success).toBe(false);
     const auto = buildAggregateForm({ ...input, formNumber: "" }, materials, "grp-1");
     expect(auto.map((e) => [e.formNumber, e.formGroup])).toEqual([
       ["", "grp-1"],
       ["", "grp-1"],
     ]);
-    expect(() =>
-      buildAggregateForm({ ...input, hours: [{ slot: "08", counts: { BOULDERS: 2 }, note: "" }] }, materials),
-    ).toThrow(EntryError);
+    expect(() => buildAggregateForm({ ...input, totals: { BOULDERS: 2 } }, materials)).toThrow(EntryError);
   });
 
   it("F-IM-2.1b by weighbridge: net tonnes off a ton line, net ÷ unit weight out of stock", () => {
@@ -421,7 +417,7 @@ describe("coded forms", () => {
       date: TODAY,
       operatorCode: "OP",
       measure: "tonnes",
-      hours: [{ slot: "08", counts: { S1: 3 }, note: "" }],
+      totals: { S1: 3 },
     });
     expect(() => buildAggregateForm(lba, noWeight)).toThrow(/S1 has no unit weight/);
     const inBuckets = buildAggregateForm({ ...lba, measure: "buckets" }, noWeight);

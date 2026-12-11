@@ -40,6 +40,19 @@ describe("automatic series", () => {
     expect((await entryOf(w)).formNumber).toBe(n);
   });
 
+  it("an LBA# form of day's totals (no hourly counts) still gets one LBA# per form", async () => {
+    const c = PEOPLE.carmela;
+    const group = randomUUID();
+    const g1 = randomUUID();
+    const s1 = randomUUID();
+    await ok(record(c, { ...ENTRIES.production, formNumber: "", formGroup: group }, g1));
+    await ok(record(c, { ...ENTRIES.production, materialCode: "WASTE", formNumber: "", formGroup: group }, s1));
+    const n = (await entryOf(g1)).formNumber;
+    expect(n).toMatch(/^LBA-\d{6}$/);
+    expect((await entryOf(s1)).formNumber).toBe(n);
+    expect((await entryOf(g1)).hours).toBeUndefined();
+  });
+
   it("adjustments get an ADJ number that reaches the ledger", async () => {
     const id = (
       await ok(

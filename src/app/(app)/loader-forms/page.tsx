@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { CountInput, FormCode, MeasureChoice, NoteInput, cellNumber, pickMeasure } from "@/components/ledger/CodedForm";
+import { CountInput, FormCode, MeasureChoice, cellNumber, pickMeasure } from "@/components/ledger/CodedForm";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
 import { FormErrors } from "@/components/master/PartyForm";
@@ -13,7 +13,6 @@ import { FormProblems } from "@/components/ledger/useEntrySubmit";
 import { Alert, Badge, Button, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
 import { activeOnly, saveEntry, todayInManila, useLedgerEntries, useMasters } from "@/lib/ledger/data";
 import {
-  AGGREGATE_SLOTS,
   ENTRY_TYPE_LABELS,
   EntryError,
   MEASURES,
@@ -53,7 +52,7 @@ const KIND_LABELS: Record<Kind, string> = {
 
 const KIND_HELP: Record<Kind, string> = {
   production:
-    "F-PR-3.4: full buckets of G1, G3/4, G3/8 and S1 loaded each hour, as on the paper form. Each material's total is added to stock. Tonnes from Mobile Automation can be used instead when it's turned on.",
+    "F-PR-3.4, encoded at the end of the day: the day's total of G1, G3/4, G3/8 and S1, in full loader buckets or in tonnes from Mobile Automation. Each material's total is added to stock.",
   waste:
     "Encode the day's waste first: waste / fines are not measured, so enter an estimate in cu.m (trued up by survey at month end). The production % is each aggregate ÷ (boulders hauled − waste).",
   blending: "Base course blended by design mix: enter the base course buckets produced; inputs are taken by the mix %.",
@@ -69,8 +68,6 @@ function formOrder([code, m]: [string, Material]): number {
   return 4;
 }
 
-type AggregateRow = { counts: Record<string, string>; note: string };
-
 export default function LoaderFormsPage() {
   const { can, actor } = useCurrentUser();
   const online = useOnline();
@@ -80,8 +77,6 @@ export default function LoaderFormsPage() {
   const [kind, setKind] = useState<Kind>("production");
   const settings = useCompanySettings();
   const mobileAutomation = settings?.mobileAutomationEnabled ?? false;
-  const [chosenMethod, setMethod] = useState<Method>("buckets");
-  const method: Method = kind === "production" && mobileAutomation ? chosenMethod : "buckets";
 
   const operators = activeOnly(masters.operators);
   const materials = activeOnly(masters.materials);
@@ -105,7 +100,8 @@ export default function LoaderFormsPage() {
   const countRef = useRef<HTMLInputElement>(null);
   const aggregates = materials.filter(([, m]) => m.type === "product").sort((a, b) => formOrder(a) - formOrder(b));
   const [lba, setLba] = useState({ formNumber: "", date: today, operatorCode: "", equipment: "", remarks: "" });
-  const [rows, setRows] = useState<Record<string, AggregateRow>>({});
+  // The day's total per material (end-of-day encoding), as typed.
+  const [totals, setTotals] = useState<Record<string, string>>({});
   const [lbaProblems, setLbaProblems] = useState<string[]>([]);
   const [lbaNotice, setLbaNotice] = useState<string | null>(null);
   const [lbaChosen, setLbaChosen] = useState<Measure>("buckets");
@@ -114,17 +110,8 @@ export default function LoaderFormsPage() {
   const lbaAllowed = MEASURES.filter((how) => aggregates.some(([, m]) => canMeasure(m, how)));
   const lbaMeasure = pickMeasure(lbaChosen, lbaAllowed);
   const lbaUnit = lbaMeasure === "buckets" ? "buckets" : "t";
-  const setCount = (slot: string, code: string) => (value: string) =>
-    setRows((r) => {
-      const row = r[slot] ?? { counts: {}, note: "" };
-      return { ...r, [slot]: { ...row, counts: { ...row.counts, [code]: value } } };
-    });
-  const setNote = (slot: string) => (value: string) =>
-    setRows((r) => ({ ...r, [slot]: { ...(r[slot] ?? { counts: {} }), note: value } }));
-  const columnTotal = (code: string) =>
-    roundQty(AGGREGATE_SLOTS.reduce((sum, s) => sum + (cellNumber(rows[s.key]?.counts[code]) || 0), 0));
-  const rowTotal = (slot: string) =>
-    roundQty(aggregates.reduce((sum, [code]) => sum + (cellNumber(rows[slot]?.counts[code]) || 0), 0));
+  const setTotal = (code: string) => (value: string) => setTotals((t) => ({ ...t, [code]: value }));
+  const columnTotal = (code: string) => roundQty(cellNumber(totals[code]) || 0);
   const set = (field: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [field]: value }));
 
   const operatorCode = form.operatorCode || (kind === "waste" ? "" : (operators[0]?.[0] ?? ""));
@@ -138,13 +125,16 @@ export default function LoaderFormsPage() {
   const notice = useNotify();
   /** Edit mode of the LBA# grid (all entries of one form) vs. the single-entry form. */
   const [editingLba, setEditingLba] = useState(false);
+  // New aggregates go on the LBA# form (day's totals, buckets or tonnes). The single tonnes
+  // form is only for editing an older Mobile Automation entry saved without an LBA#.
+  const method: Method = kind === "production" && !!edit.editing && !editingLba ? "tonnes" : "buckets";
   const cancelEdit = () => {
     if (!edit.editing) return;
     edit.cancel();
     // Clear what the edit filled in, or the old LBA# would stay in the read-only field.
     if (editingLba) {
       setLba((f) => ({ ...f, formNumber: "", remarks: "" }));
-      setRows({});
+      setTotals({});
       setLbaPicked(false);
     } else {
       setForm((f) => ({ ...f, buckets: "", tons: "", quantity: "", remarks: "" }));
@@ -167,29 +157,27 @@ export default function LoaderFormsPage() {
     const first = list[0]?.entry as LoaderEntry | undefined;
     if (!first) return;
     const how: Measure = first.method === "tonnes" ? "tonnes" : "buckets";
-    const next: Record<string, AggregateRow> = {};
+    const next: Record<string, string> = {};
+    const notes = new Set<string>();
     for (const { entry } of list) {
       const e = entry as LoaderEntry;
-      for (const h of e.hours ?? []) {
-        const row = next[h.slot] ?? { counts: {}, note: "" };
-        const value = how === "tonnes" ? h.tons : h.buckets;
-        if (value !== undefined && value > 0) row.counts[e.materialCode] = String(value);
-        if (h.note) row.note = h.note;
-        next[h.slot] = row;
-      }
+      const value = (how === "tonnes" ? e.tons : e.buckets) ?? 0;
+      next[e.materialCode] = String(roundQty(cellNumber(next[e.materialCode]) + value));
+      // Older forms kept a note per hour; keep them in the remarks.
+      for (const h of e.hours ?? []) if (h.note?.trim()) notes.add(h.note.trim());
     }
+    const remarks = [first.remarks ?? "", ...notes].filter(Boolean).join("; ").slice(0, 200);
     setKind("production");
-    setMethod("buckets");
     setLba({
       formNumber,
       date: first.date,
       operatorCode: first.operatorCode,
       equipment: first.equipment ?? "",
-      remarks: first.remarks ?? "",
+      remarks,
     });
     setLbaChosen(how);
     setLbaPicked(true);
-    setRows(next);
+    setTotals(next);
     setLbaProblems([]);
     setLbaNotice(null);
     setEditingLba(true);
@@ -202,9 +190,14 @@ export default function LoaderFormsPage() {
   function startEntryEdit(id: string, entry: FieldEntry) {
     const e = entry as unknown as Partial<Omit<LoaderEntry, "type">> &
       Partial<Omit<BlendingEntry, "type" | "buckets">> & { date: string; remarks?: string; quantity: number };
+    if (editingLba) {
+      // Leaving an LBA# edit: clear it, or its LBA# would stay in the read-only field.
+      setLba((f) => ({ ...f, formNumber: "", remarks: "" }));
+      setTotals({});
+      setLbaPicked(false);
+    }
     setEditingLba(false);
     setKind(entry.type as Kind);
-    if (entry.type === "production") setMethod("tonnes");
     setForm({
       date: e.date,
       operatorCode: e.operatorCode ?? "",
@@ -223,21 +216,22 @@ export default function LoaderFormsPage() {
     setLbaProblems([]);
     setLbaNotice(null);
     try {
+      const leftOut = Object.entries(totals)
+        .filter(([, text]) => cellNumber(text) > 0)
+        .map(([code]) => masters.materials.get(code))
+        .filter((m) => !m || !aggregates.some(([code]) => code === m.code) || !canMeasure(m, lbaMeasure))
+        .map((m) => m?.name ?? "?");
+      if (leftOut.length > 0)
+        throw new EntryError(
+          `${leftOut.join(", ")} can't be saved ${lbaMeasure === "buckets" ? "in buckets" : "in tonnes"} (inactive or no factor). Fix it in Master data → Materials, or void this form and encode it again.`,
+        );
       const input = parseOrThrow(aggregateFormInput(today), {
         ...lba,
         operatorCode: lbaOperator,
         measure: lbaMeasure,
-        hours: AGGREGATE_SLOTS.filter(
-          (s) => rows[s.key]?.note?.trim() || Object.values(rows[s.key]?.counts ?? {}).some((v) => v.trim()),
-        ).map((s) => ({
-          slot: s.key,
-          counts: Object.fromEntries(
-            aggregates
-              .filter(([, m]) => canMeasure(m, lbaMeasure))
-              .map(([code]) => [code, cellNumber(rows[s.key]?.counts[code])]),
-          ),
-          note: rows[s.key]?.note ?? "",
-        })),
+        totals: Object.fromEntries(
+          aggregates.filter(([, m]) => canMeasure(m, lbaMeasure)).map(([code]) => [code, cellNumber(totals[code])]),
+        ),
       });
       const replacing = editingLba && edit.editing ? edit.editing.ids : [];
       const used = (entries ?? []).some(
@@ -265,7 +259,7 @@ export default function LoaderFormsPage() {
           )
           .join(", ")}`,
       );
-      setRows({});
+      setTotals({});
       setLba((f) => ({ ...f, formNumber: "", remarks: "" }));
       if (replacing.length > 0) cancelEdit();
     } catch (err) {
@@ -372,7 +366,7 @@ export default function LoaderFormsPage() {
     <>
       <PageHeader
         title="Loader Bucket Form - Aggregates"
-        description="Finished aggregates per hour (F-PR-3.4), waste estimates and blending. Boulders loaded into the crusher are on the Loader Bucket Form - Boulders."
+        description="Finished aggregates (F-PR-3.4): the day's total per material, encoded at the end of the day. Also waste estimates and blending. Boulders loaded into the crusher are on the Loader Bucket Form - Boulders."
         actions={
           <Link className="text-sm text-brand-700 underline" href="/production-summary/">
             Production summary
@@ -412,23 +406,6 @@ export default function LoaderFormsPage() {
           ))}
         </div>
         <p className="text-sm text-slate-600">{KIND_HELP[kind]}</p>
-        {kind === "production" && mobileAutomation && (
-          <div role="radiogroup" aria-label="Volume source" className="flex flex-wrap items-center gap-4 text-sm">
-            <span className="font-medium text-slate-700">Volume from:</span>
-            {(
-              [
-                ["buckets", "Loader bucket form (LBA#)"],
-                ["tonnes", "Mobile Automation (tonnes)"],
-              ] as const
-            ).map(([value, label]) => (
-              <label key={value} className="flex items-center gap-1.5">
-                <input type="radio" name="method" checked={method === value} onChange={() => setMethod(value)} />
-                {label}
-              </label>
-            ))}
-          </div>
-        )}
-
         {!masters.ready ? (
           <Spinner />
         ) : kind === "production" && method === "buckets" ? (
@@ -504,6 +481,8 @@ export default function LoaderFormsPage() {
                   value={lbaPicked ? lbaMeasure : null}
                   allowed={lbaAllowed}
                   onChange={(how) => {
+                    // Numbers typed in one unit mustn't be read in the other.
+                    if (lbaPicked && how !== lbaMeasure) setTotals({});
                     setLbaChosen(how);
                     setLbaPicked(true);
                   }}
@@ -512,74 +491,44 @@ export default function LoaderFormsPage() {
                   <div className="overflow-x-auto rounded-md border border-slate-200">
                     <table className="w-full text-sm">
                       <caption className="sr-only">
-                        {lbaMeasure === "buckets" ? "Full buckets" : "Tonnes"} per hour
+                        Day&apos;s total per material ({lbaMeasure === "buckets" ? "full buckets" : "tonnes"})
                       </caption>
                       <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
                         <tr>
-                          <th className="px-3 py-2 text-left">Time</th>
-                          {aggregates.map(([code, m]) => (
-                            <th key={code} className="px-2 py-2 text-right">
-                              {m.name}
-                              {!canMeasure(m, lbaMeasure) && (
-                                <div className="font-normal text-slate-400">
-                                  no {lbaMeasure === "buckets" ? "bucket capacity" : "unit weight"}
-                                </div>
-                              )}
-                            </th>
-                          ))}
-                          <th className="px-3 py-2 text-right">Total</th>
-                          <th className="px-3 py-2 text-left">Remarks</th>
+                          <th className="px-3 py-2 text-left">Material</th>
+                          <th className="px-3 py-2 text-right">
+                            {lbaMeasure === "buckets" ? "Total buckets for the day" : "Total tonnes for the day"}
+                          </th>
+                          <th className="px-3 py-2 text-right">Cu.m.</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {AGGREGATE_SLOTS.map((s) => (
-                          <tr key={s.key} className="border-t border-slate-100">
-                            <td className="px-3 py-1 whitespace-nowrap text-slate-700">{s.label}</td>
-                            {aggregates.map(([code, m]) => (
-                              <td key={code} className="px-2 py-1 text-right">
-                                <CountInput
-                                  label={`${m.name} ${s.label}`}
-                                  value={rows[s.key]?.counts[code] ?? ""}
-                                  onChange={setCount(s.key, code)}
-                                  disabled={!canMeasure(m, lbaMeasure)}
-                                />
-                              </td>
-                            ))}
-                            <td className="px-3 py-1 text-right text-slate-600 tabular-nums">
-                              {rowTotal(s.key) > 0 ? formatQty(rowTotal(s.key)) : ""}
+                        {aggregates.map(([code, m]) => (
+                          <tr key={code} className="border-t border-slate-100">
+                            <td className="px-3 py-1.5 text-slate-700">
+                              {m.name}
+                              {!canMeasure(m, lbaMeasure) && (
+                                <span className="ml-2 text-xs text-slate-400">
+                                  no {lbaMeasure === "buckets" ? "bucket capacity" : "unit weight"}
+                                </span>
+                              )}
                             </td>
-                            <td className="px-3 py-1">
-                              <NoteInput
-                                label={`Remarks ${s.label}`}
-                                value={rows[s.key]?.note ?? ""}
-                                onChange={setNote(s.key)}
+                            <td className="px-3 py-1.5 text-right">
+                              <CountInput
+                                label={`${m.name} ${lbaMeasure === "buckets" ? "buckets" : "tonnes"} for the day`}
+                                value={totals[code] ?? ""}
+                                onChange={setTotal(code)}
+                                disabled={!canMeasure(m, lbaMeasure)}
                               />
+                            </td>
+                            <td className="px-3 py-1.5 text-right text-slate-600 tabular-nums">
+                              {canMeasure(m, lbaMeasure) && columnTotal(code) > 0
+                                ? formatQty(toCubicMeters(columnTotal(code), lbaMeasure, m))
+                                : ""}
                             </td>
                           </tr>
                         ))}
                       </tbody>
-                      <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-medium tabular-nums">
-                        <tr>
-                          <td className="px-3 py-2">{lbaMeasure === "buckets" ? "Total bucket" : "Total tonnes"}</td>
-                          {aggregates.map(([code]) => (
-                            <td key={code} className="px-2 py-2 text-right">
-                              {formatQty(columnTotal(code))}
-                            </td>
-                          ))}
-                          <td colSpan={2} />
-                        </tr>
-                        <tr>
-                          <td className="px-3 py-2">Cu.m.</td>
-                          {aggregates.map(([code, m]) => (
-                            <td key={code} className="px-2 py-2 text-right">
-                              {canMeasure(m, lbaMeasure)
-                                ? formatQty(toCubicMeters(columnTotal(code), lbaMeasure, m))
-                                : "—"}
-                            </td>
-                          ))}
-                          <td colSpan={2} />
-                        </tr>
-                      </tfoot>
                     </table>
                   </div>
                 )}
@@ -670,7 +619,17 @@ export default function LoaderFormsPage() {
                 ))}
               </SelectField>
             ) : (
-              <SelectField label="Material" value={materialCode} onChange={(e) => set("materialCode")(e.target.value)}>
+              <SelectField
+                label="Material"
+                value={materialCode}
+                onChange={(e) => set("materialCode")(e.target.value)}
+                hint={
+                  list.length === 0 && kind === "waste"
+                    ? "No waste material yet: add one in Master data → Materials with type By-product (e.g. WASTE · Waste / Fines)."
+                    : undefined
+                }
+              >
+                {list.length === 0 && <option value="">— none —</option>}
                 {list.map(([code, m]) => (
                   <option key={code} value={code}>
                     {m.name}

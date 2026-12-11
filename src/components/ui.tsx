@@ -61,8 +61,9 @@ export function SelectField({
   label,
   children,
   className = "",
+  hint,
   ...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: string; children: ReactNode }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { label: string; children: ReactNode; hint?: string }) {
   const id = useId();
   return (
     <div className={className}>
@@ -76,6 +77,7 @@ export function SelectField({
       >
         {children}
       </select>
+      {hint && <p className="mt-1 text-xs text-amber-700">{hint}</p>}
     </div>
   );
 }

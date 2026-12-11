@@ -173,9 +173,9 @@ export const truckSchema = z.object({
   haulerCode: code,
   bodyVolume: positive("Body volume (cu.m)"),
   /** Body inside dimensions (m), so L × W × H fills in by itself on delivery and WS forms. */
-  bodyLength: positive("Body length (m)").lt(30, "Body length looks too large.").nullable().optional(),
-  bodyWidth: positive("Body width (m)").lt(10, "Body width looks too large.").nullable().optional(),
-  bodyHeight: positive("Body height (m)").lt(10, "Body height looks too large.").nullable().optional(),
+  bodyLength: positive("Body length (m)").max(30, "Body length looks too large.").nullable().optional(),
+  bodyWidth: positive("Body width (m)").max(10, "Body width looks too large.").nullable().optional(),
+  bodyHeight: positive("Body height (m)").max(10, "Body height looks too large.").nullable().optional(),
   active: z.boolean(),
 });
 export type Truck = z.infer<typeof truckSchema>;
