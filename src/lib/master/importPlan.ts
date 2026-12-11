@@ -50,8 +50,18 @@ export const SHEETS = {
       { header: "Name", key: "name", kind: "text", note: 'Display name, e.g. 3/4" Aggregate' },
       { header: "Type", key: "type", kind: "enum", note: "raw, product, byproduct or blended" },
       { header: "MUR Report", key: "murReport", kind: "enum", note: "boulders, rca, aggregates or none" },
-      { header: "Bucket Capacity (cu.m)", key: "bucketCapacity", kind: "number", note: "cu.m per loader bucket" },
-      { header: "Unit Weight (t/cu.m)", key: "unitWeight", kind: "number", note: "tons per cu.m" },
+      {
+        header: "Bucket Capacity (cu.m)",
+        key: "bucketCapacity",
+        kind: "number",
+        note: "cu.m per loader bucket (blank = not encoded in buckets)",
+      },
+      {
+        header: "Unit Weight (t/cu.m)",
+        key: "unitWeight",
+        kind: "number",
+        note: "tons per cu.m (blank = not encoded in tonnes)",
+      },
       {
         header: "Standard Cost (PHP/cu.m)",
         key: "standardCost",

@@ -29,6 +29,14 @@ export interface MurEvent {
   plateNumber: string;
   buckets: number | null;
   remarks: string;
+  /** The kind of entry that made the movement (for the stock card). */
+  source?: LedgerEntry["type"];
+  /** PO# of a delivery (its price per item is the cost in). */
+  poNumber?: string;
+  /** ADJ No. of a stock adjustment. */
+  adjustmentNumber?: string;
+  /** For a reversal: the kind of entry it reverses. */
+  reversedType?: LedgerEntry["type"];
   /** Beginning/previous ending + quantity in. */
   totalStock: number;
   /** Running balance after this movement. */
@@ -208,6 +216,14 @@ function movementsFor(entry: LedgerEntry, materialCode: string, names: MurNames)
   }
 }
 
+/** What a reversal movement keeps of the entry it reverses (its PO# prices a delivery). */
+function reversalInfo(reversedType: LedgerEntry["type"], original: LedgerEntry | undefined) {
+  return {
+    reversedType,
+    ...(original?.type === "delivery" && original.poNumber ? { poNumber: original.poNumber } : {}),
+  };
+}
+
 /**
  * Builds the report for one month. `before` = balances at the end of the previous month.
  * Opening balances dated inside the month are added to the beginning balance.
@@ -220,12 +236,28 @@ export function buildMur(
   monthEntries: (DatedEntry & { recordedAt?: number })[],
   names: MurNames,
 ): MurData {
+  const reported = materials.filter((m) => m.murReport === kind);
+  return { kind, month, blocks: movementBlocks(month, reported, before, monthEntries, names) };
+}
+
+/**
+ * Stock movements of each material in one month with a running balance (the MUR and the
+ * stock card). `before` = balances at the end of the previous month.
+ */
+export function movementBlocks(
+  month: Month,
+  materials: Material[],
+  before: Balances,
+  monthEntries: (DatedEntry & { recordedAt?: number })[],
+  names: MurNames,
+): MurBlock[] {
   const start = monthStart(month);
   const end = monthEnd(month);
   const inMonth = chronological(monthEntries.filter(({ entry }) => entry.date >= start && entry.date <= end));
-  const reported = materials.filter((m) => m.murReport === kind).sort((a, b) => a.code.localeCompare(b.code));
+  const reported = [...materials].sort((a, b) => a.code.localeCompare(b.code));
+  const byId = new Map(monthEntries.map((e) => [e.id, e.entry]));
 
-  const blocks = reported.map((material): MurBlock => {
+  return reported.map((material): MurBlock => {
     const openings = inMonth
       .filter(({ entry }) => entry.type === "opening" && entry.materialCode === material.code)
       .reduce((sum, { entry }) => sum + (entry as { quantity: number }).quantity, 0);
@@ -234,7 +266,16 @@ export function buildMur(
     let totalIn = 0;
     let totalOut = 0;
     const events = inMonth.flatMap(({ entry }) =>
-      movementsFor(entry, material.code, names).map((movement) => {
+      movementsFor(entry, material.code, names).map((m): MurEvent => {
+        const movement = {
+          ...m,
+          source: entry.type,
+          ...(entry.type === "delivery" && entry.poNumber ? { poNumber: entry.poNumber } : {}),
+          ...(entry.type === "adjustment" && entry.adjustmentNumber
+            ? { adjustmentNumber: entry.adjustmentNumber }
+            : {}),
+          ...(entry.type === "reversal" ? reversalInfo(entry.reversedType, byId.get(entry.reversedEntryId)) : {}),
+        };
         const totalStock = roundQty(balance + (movement.direction === "in" ? movement.quantity : 0));
         balance = roundQty(totalStock - (movement.direction === "out" ? movement.quantity : 0));
         if (movement.direction === "in") totalIn = roundQty(totalIn + movement.quantity);
@@ -253,6 +294,4 @@ export function buildMur(
       ending: balance,
     };
   });
-
-  return { kind, month, blocks };
 }

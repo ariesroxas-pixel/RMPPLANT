@@ -54,6 +54,7 @@ export async function ensureUsers(): Promise<void> {
 }
 
 const TABLES = [
+  "announcements",
   "requisitions",
   "purchase_orders",
   "requesting_units",

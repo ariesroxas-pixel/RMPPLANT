@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
+import { requestEdit } from "@/lib/corrections/data";
+import { friendlyError } from "@/lib/format";
 import { findQdrUses, saveEntry, type QdrUse } from "@/lib/ledger/data";
 import { EntryError, type FieldEntry } from "@/lib/ledger/entries";
 import type { z } from "zod";
@@ -25,11 +27,23 @@ export interface Built {
   summary: string;
 }
 
+/** A saved entry being edited: the corrected entry is sent to the Admin instead of saved. */
+export interface EditTarget {
+  ids: string[];
+  /** What is being edited, e.g. "Delivery Q.DR# 123 (2026-12-01)". */
+  summary: string;
+  notes: string;
+  /** The original Q.DR#: keeping it is not a duplicate. */
+  qdrNumber?: string;
+  /** Called once the request is sent (leave edit mode). */
+  done: () => void;
+}
+
 /**
  * Save flow shared by the entry screens: validate → warn about a duplicate Q.DR# → save
  * (to this computer at once; synced when online) → confirm and reset for the next slip.
  */
-export function useEntrySubmit(onSaved: () => void) {
+export function useEntrySubmit(onSaved: () => void, edit: EditTarget | null = null) {
   const { actor } = useCurrentUser();
   const [problems, setProblems] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,6 +51,24 @@ export function useEntrySubmit(onSaved: () => void) {
   const [checking, setChecking] = useState(false);
 
   function commit(built: Built) {
+    if (edit) {
+      if (!edit.notes.trim()) {
+        setDuplicate(null);
+        setProblems(["Give the reason for the edit."]);
+        return;
+      }
+      requestEdit(edit.ids, [built.entry], edit.summary, edit.notes.trim()).then(
+        () => {
+          setDuplicate(null);
+          setProblems([]);
+          setNotice(`Edit of ${edit.summary} sent to the Admin for approval: ${built.summary}`);
+          edit.done();
+          onSaved();
+        },
+        (err: unknown) => setProblems([`Not sent: ${friendlyError(err)}`]),
+      );
+      return;
+    }
     saveEntry(actor, built.entry).then(
       () => {
         setDuplicate(null);
@@ -60,7 +92,7 @@ export function useEntrySubmit(onSaved: () => void) {
       else throw err;
       return;
     }
-    if ("qdrNumber" in built.entry) {
+    if ("qdrNumber" in built.entry && !(edit && edit.qdrNumber === built.entry.qdrNumber)) {
       const qdrNumber = built.entry.qdrNumber;
       setChecking(true);
       const uses = await findQdrUses(qdrNumber, actor).catch(() => []);

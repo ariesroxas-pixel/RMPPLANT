@@ -19,14 +19,15 @@ export const NAVIGATION: NavGroup[] = [
     label: "Overview",
     items: [
       { label: "Dashboard", href: "/", icon: "dashboard" },
+      { label: "Announcements", href: "/announcements/", icon: "megaphone" },
       { label: "Help", href: "/help/", icon: "help" },
     ],
   },
   {
     label: "Receiving",
     items: [
-      { label: "Receive delivery", href: "/deliveries/", icon: "truck", capability: "recordReceiving" },
       { label: "Purchase order entry", href: "/purchase-orders/", icon: "filePlus", capability: "recordReceiving" },
+      { label: "Receive delivery", href: "/deliveries/", icon: "truck", capability: "recordReceiving" },
       { label: "Purchase order monitoring", href: "/po-monitoring/", icon: "clipboard", capability: "viewOperations" },
       { label: "Receiving log report", href: "/receiving-log/", icon: "fileText", capability: "viewOperations" },
     ],
@@ -56,7 +57,13 @@ export const NAVIGATION: NavGroup[] = [
     label: "Inventory",
     items: [
       { label: "Stock balances", href: "/stock/", icon: "gauge", capability: "viewInventory" },
-      { label: "Adjustments", href: "/adjustments/", icon: "checkSquare", capability: "requestAdjustments" },
+      { label: "Stock card (movement)", href: "/stock-card/", icon: "clipboard", capability: "viewInventory" },
+      {
+        label: "Approvals & adjustments",
+        href: "/adjustments/",
+        icon: "checkSquare",
+        capability: "requestCorrections",
+      },
       { label: "Period closing & MUR", href: "/periods/", icon: "calendar", capability: "closePeriods" },
     ],
   },

@@ -142,7 +142,7 @@ describe("reversals", () => {
       reversed_entry_id: DELIVERY_ID,
       entry: { lines: [{ materialCode: "BOULDERS", quantity: -18 }] },
     });
-    await refused(submit(PEOPLE.icOnly, reversal()), /already been reversed/);
+    await refused(submit(PEOPLE.icOnly, reversal()), /already voided/);
   });
 
   it("can't reverse opening balances or unknown entries", async () => {

@@ -14,6 +14,7 @@ describe("navigationFor", () => {
     expect(labels).toContain("Purchase order entry");
     expect(labels).toContain("Loader bucket form - Aggregates");
     expect(labels).toContain("Withdrawal slip");
+    expect(labels).toContain("Approvals & adjustments");
     expect(labels).not.toContain("Users");
     expect(labels).not.toContain("Audit log");
     expect(labels).not.toContain("Company settings");
@@ -22,7 +23,7 @@ describe("navigationFor", () => {
   it("shows the auditor the audit log but not user management", () => {
     const labels = labelsFor(["auditor"]);
     expect(labels).toContain("Audit log");
-    expect(labels).toContain("Adjustments");
+    expect(labels).toContain("Approvals & adjustments");
     expect(labels).not.toContain("Users");
     expect(labels).not.toContain("Receive delivery");
     expect(labels).toContain("Purchase order monitoring");

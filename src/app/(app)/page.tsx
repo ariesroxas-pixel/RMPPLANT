@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
+import { AnnouncementsCard } from "@/components/Announcements";
+import { MonthComparison } from "@/components/MonthComparison";
 import { SystemStatus } from "@/components/SystemStatus";
 import { TodaysAlerts } from "@/components/TodaysAlerts";
 import { Alert, Badge, Card, PageHeader, Spinner } from "@/components/ui";
@@ -45,6 +47,7 @@ export default function Dashboard() {
         description={`${myRoles.map((r) => ROLE_INFO[r].label).join(", ")} · Raw Material Plant Inventory Management System`}
       />
       <div className="space-y-6">
+        <AnnouncementsCard />
         {canSeeStock && <StockDashboard />}
         {can("closePeriods") && <TodaysAlerts />}
         <Card title="System status">
@@ -110,6 +113,8 @@ function StockDashboard() {
           <strong>At reorder point:</strong> {reorder.map((l) => `${l.m.name} ${formatQty(l.onHand)} cu.m`).join(" · ")}
         </Alert>
       )}
+
+      <MonthComparison />
 
       <Card
         title="Stock on hand (cu.m)"

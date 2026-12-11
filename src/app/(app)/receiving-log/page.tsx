@@ -7,6 +7,7 @@ import { ExportButton } from "@/components/ExportButton";
 import { Alert, Badge, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
 import { monthOf, monthStart } from "@/lib/inventory/balances";
 import { todayInManila, useMasters } from "@/lib/ledger/data";
+import { describeVolume } from "@/lib/ledger/entries";
 import { formatQty } from "@/lib/master/form";
 import { usePurchaseOrders, useDeliveries } from "@/lib/receiving/data";
 import { roundQty } from "@/lib/units";
@@ -51,6 +52,7 @@ export default function ReceivingLogPage() {
   return (
     <>
       <PageHeader
+        printable
         title="Receiving log report"
         description="Every delivery received at RMP Plant, by date, supplier and PO."
         actions={
@@ -73,6 +75,7 @@ export default function ReceivingLogPage() {
                 { header: "Supplier", width: 28 },
                 { header: "Plate #", width: 12 },
                 { header: "Material", width: 18 },
+                { header: "Measured (LxWxH / weighbridge)", width: 26 },
                 { header: "Qty (cu.m)", width: 12 },
                 { header: "Received by", width: 20 },
                 { header: "Remarks", width: 30 },
@@ -84,6 +87,7 @@ export default function ReceivingLogPage() {
                 supplierName(d.entry.supplierCode),
                 d.entry.plateNumber,
                 materialName(d.entry.materialCode),
+                describeVolume(d.entry),
                 d.entry.quantity,
                 d.entry.createdByName ?? "",
                 d.entry.remarks ?? "",
@@ -95,6 +99,7 @@ export default function ReceivingLogPage() {
                 "",
                 "",
                 "",
+                "",
                 roundQty(rows.reduce((s, d) => s + d.entry.quantity, 0)),
               ],
             })}
@@ -103,7 +108,7 @@ export default function ReceivingLogPage() {
       />
       <div className="space-y-6">
         {error && <Alert tone="error">{error}</Alert>}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 print:hidden">
           <TextField label="From" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
           <TextField label="To" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           <SelectField label="Supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
@@ -150,6 +155,11 @@ export default function ReceivingLogPage() {
                 { header: "Supplier", cell: (d) => supplierName(d.entry.supplierCode) },
                 { header: "Plate #", cell: (d) => d.entry.plateNumber },
                 { header: "Material", cell: (d) => materialName(d.entry.materialCode) },
+                {
+                  header: "Measured",
+                  cell: (d) => describeVolume(d.entry),
+                  className: "whitespace-nowrap text-xs text-slate-600",
+                },
                 { header: "Qty (cu.m)", numeric: true, cell: (d) => formatQty(d.entry.quantity) },
                 { header: "Received by", cell: (d) => d.entry.createdByName },
                 { header: "Remarks", cell: (d) => d.entry.remarks },

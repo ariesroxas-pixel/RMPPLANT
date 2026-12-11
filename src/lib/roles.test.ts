@@ -24,6 +24,8 @@ describe("can", () => {
     expect(can(carmela, "changeConversionFactors")).toBe(false);
     expect(can(carmela, "viewCosts")).toBe(false);
     expect(can(carmela, "managePurchaseOrders")).toBe(false);
+    expect(can(carmela, "requestCorrections")).toBe(true);
+    expect(can(carmela, "approveCorrections")).toBe(false);
   });
 
   it("matches the scope for the auditor", () => {
@@ -39,6 +41,7 @@ describe("can", () => {
     expect(can(erwin, "closePeriods")).toBe(true);
     expect(can(erwin, "managePrices")).toBe(true);
     expect(can(aries, "approveAdjustments")).toBe(true);
+    expect(can(aries, "approveCorrections")).toBe(true);
   });
 
   it("denies everything to inactive or missing users", () => {

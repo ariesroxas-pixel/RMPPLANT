@@ -86,11 +86,17 @@ export function EntryForm({
   children,
   onSubmit,
   footer,
+  banner,
+  editing = false,
 }: {
   title: string;
   children: ReactNode;
   onSubmit: () => void;
   footer?: ReactNode;
+  /** Shown above the fields (e.g. the edit banner). */
+  banner?: ReactNode;
+  /** The form holds an edit of a saved entry: it is sent to the Admin instead of saved. */
+  editing?: boolean;
 }) {
   return (
     <form
@@ -101,10 +107,13 @@ export function EntryForm({
       }}
     >
       <h2 className="mb-4 font-medium">{title}</h2>
+      {banner && <div className="mb-4">{banner}</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button type="submit">Save entry</Button>
-        <span className="text-xs text-slate-500">Enter saves · entries can&apos;t be edited once saved</span>
+        <Button type="submit">{editing ? "Send edit for approval" : "Save entry"}</Button>
+        <span className="text-xs text-slate-500">
+          {editing ? "The Admin approves the change" : "Enter saves · to change a saved entry, use Edit or Void below"}
+        </span>
         {footer}
       </div>
     </form>

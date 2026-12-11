@@ -6,10 +6,10 @@ import { DataTable } from "@/components/DataTable";
 import { ExportButton } from "@/components/ExportButton";
 import { Alert, Badge, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
 import { monthOf, monthStart } from "@/lib/inventory/balances";
-import { useRequisitionProgress } from "@/lib/issuance/data";
+import { SERVE_TONE, serveStatus, useRequisitionProgress } from "@/lib/issuance/data";
 import { todayInManila, useMasters } from "@/lib/ledger/data";
+import { slipMeasure } from "@/lib/ledger/entries";
 import { formatQty } from "@/lib/master/form";
-import { STATUS_TONE } from "@/lib/receiving/data";
 import { roundQty } from "@/lib/units";
 
 type Tab = "monitoring" | "log";
@@ -31,7 +31,7 @@ export default function IssuanceReportPage() {
   const lines = useMemo(
     () =>
       (progress ?? [])
-        .filter((p) => status === "all" || p.requisition.status === "open")
+        .filter((p) => status === "all" || ["open", "in progress"].includes(serveStatus(p)))
         .filter((p) => !unit || p.requisition.unitCode === unit)
         .flatMap((p) => p.lines.map((line) => ({ p, line }))),
     [progress, status, unit],
@@ -56,6 +56,7 @@ export default function IssuanceReportPage() {
   return (
     <>
       <PageHeader
+        printable
         title="Issuance monitoring"
         description="Requested vs issued vs remaining per RS / PO, and the log of every withdrawal."
         actions={
@@ -93,7 +94,7 @@ export default function IssuanceReportPage() {
                   p.requisition.dateNeeded ?? "",
                   p.requisition.requestedBy,
                   p.requisition.approvedBy,
-                  p.requisition.status,
+                  serveStatus(p),
                 ]),
               })}
             />
@@ -112,7 +113,8 @@ export default function IssuanceReportPage() {
                   { header: "Material", width: 18 },
                   { header: "Issued", width: 10 },
                   { header: "Unit", width: 8 },
-                  { header: "Tonnes", width: 10 },
+                  { header: "Measured (LxWxH / weighbridge)", width: 26 },
+                  { header: "Net weight (t)", width: 12 },
                   { header: "Stock out (cu.m)", width: 15 },
                   { header: "WS No.", width: 14 },
                   { header: "Body# / Plate#", width: 14 },
@@ -127,7 +129,8 @@ export default function IssuanceReportPage() {
                   materialName(w.entry.materialCode),
                   w.entry.issuedQty,
                   w.entry.unit,
-                  w.entry.tons ?? "",
+                  slipMeasure(w.entry),
+                  w.entry.netWeight ?? w.entry.tons ?? "",
                   w.entry.quantity,
                   w.entry.slipNumber,
                   w.entry.plateNumber,
@@ -142,7 +145,8 @@ export default function IssuanceReportPage() {
                   "",
                   "",
                   "",
-                  roundQty(log.reduce((s, w) => s + (w.entry.tons ?? 0), 0)),
+                  "",
+                  roundQty(log.reduce((s, w) => s + (w.entry.netWeight ?? w.entry.tons ?? 0), 0)),
                   roundQty(log.reduce((s, w) => s + w.entry.quantity, 0)),
                 ],
               })}
@@ -152,7 +156,7 @@ export default function IssuanceReportPage() {
       />
       <div className="space-y-6">
         {error && <Alert tone="error">{error}</Alert>}
-        <div role="tablist" aria-label="Report" className="flex flex-wrap gap-2">
+        <div role="tablist" aria-label="Report" className="flex flex-wrap gap-2 print:hidden">
           {(
             [
               ["monitoring", "RS / PO monitoring"],
@@ -173,7 +177,7 @@ export default function IssuanceReportPage() {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 print:hidden">
           {tab === "monitoring" ? (
             <SelectField label="RS / PO" value={status} onChange={(e) => setStatus(e.target.value as "open" | "all")}>
               <option value="open">Open only</option>
@@ -227,7 +231,7 @@ export default function IssuanceReportPage() {
                 { header: "Needed", cell: ({ p }) => p.requisition.dateNeeded ?? "—" },
                 {
                   header: "Status",
-                  cell: ({ p }) => <Badge tone={STATUS_TONE[p.requisition.status]}>{p.requisition.status}</Badge>,
+                  cell: ({ p }) => <Badge tone={SERVE_TONE[serveStatus(p)]}>{serveStatus(p)}</Badge>,
                 },
               ]}
             />
@@ -259,9 +263,9 @@ export default function IssuanceReportPage() {
                   { header: "Material", cell: (w) => materialName(w.entry.materialCode) },
                   { header: "Issued", numeric: true, cell: (w) => `${formatQty(w.entry.issuedQty)} ${w.entry.unit}` },
                   {
-                    header: "Tonnes",
-                    numeric: true,
-                    cell: (w) => (w.entry.tons !== undefined ? formatQty(w.entry.tons) : "—"),
+                    header: "Qty / Vol",
+                    className: "whitespace-nowrap text-xs",
+                    cell: (w) => slipMeasure(w.entry),
                   },
                   { header: "Stock out (cu.m)", numeric: true, cell: (w) => formatQty(w.entry.quantity) },
                   { header: "WS No.", cell: (w) => w.entry.slipNumber, className: "font-mono whitespace-nowrap" },

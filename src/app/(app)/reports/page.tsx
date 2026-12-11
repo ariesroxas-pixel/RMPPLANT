@@ -193,11 +193,12 @@ export default function ReportsPage() {
   return (
     <>
       <PageHeader
+        printable
         title="Reports"
         description="Crusher yield, blending, stock movement and fast / slow movers for any date range."
       />
       <div className="space-y-4">
-        <div role="tablist" aria-label="Report" className="flex flex-wrap gap-2">
+        <div role="tablist" aria-label="Report" className="flex flex-wrap gap-2 print:hidden">
           {TABS.map((t) => (
             <button
               key={t.key}

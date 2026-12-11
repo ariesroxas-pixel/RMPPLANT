@@ -17,7 +17,8 @@ import {
   TextField,
 } from "@/components/ui";
 import { plain, saveThen, saveMaster, useCollection } from "@/lib/master/data";
-import { formatQty, numberText, toNumber, validateForm } from "@/lib/master/form";
+import { formatQty, numberText, optionalNumber, toNumber, validateForm } from "@/lib/master/form";
+import { roundQty } from "@/lib/units";
 import {
   haulerSchema,
   plateId,
@@ -194,6 +195,13 @@ export default function SuppliersPage() {
                 { header: "Plate no.", cell: (t) => <span className="font-mono">{t.plateNumber}</span> },
                 { header: "Hauler", cell: (t) => haulerName(t.haulerCode) },
                 { header: "Body volume (cu.m)", numeric: true, cell: (t) => formatQty(t.bodyVolume) },
+                {
+                  header: "L × W × H (m)",
+                  cell: (t) =>
+                    t.bodyLength && t.bodyWidth && t.bodyHeight
+                      ? `${t.bodyLength} × ${t.bodyWidth} × ${t.bodyHeight}`
+                      : "—",
+                },
                 { header: "Status", cell: (t) => statusBadge(t.active) },
                 {
                   header: "",
@@ -306,12 +314,30 @@ function TruckForm({
   const [plateNumber, setPlateNumber] = useState(truck?.plateNumber ?? "");
   const [haulerCode, setHaulerCode] = useState(truck?.haulerCode ?? haulers.find((h) => h.active)?.code ?? "");
   const [bodyVolume, setBodyVolume] = useState(numberText(truck?.bodyVolume));
+  const [dims, setDims] = useState({
+    length: numberText(truck?.bodyLength),
+    width: numberText(truck?.bodyWidth),
+    height: numberText(truck?.bodyHeight),
+  });
   const [active, setActive] = useState(truck?.active ?? true);
   const [errors, setErrors] = useState<string[]>([]);
+  const l = optionalNumber(dims.length);
+  const w = optionalNumber(dims.width);
+  const h = optionalNumber(dims.height);
+  // With the body dimensions the volume is L × W × H.
+  const dimVolume = l! > 0 && w! > 0 && h! > 0 ? roundQty(l! * w! * h!) : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const result = validateForm(truckSchema, { plateNumber, haulerCode, bodyVolume: toNumber(bodyVolume), active });
+    const result = validateForm(truckSchema, {
+      plateNumber,
+      haulerCode,
+      bodyVolume: dimVolume ?? toNumber(bodyVolume),
+      bodyLength: l,
+      bodyWidth: w,
+      bodyHeight: h,
+      active,
+    });
     if (!result.ok) {
       setErrors(result.errors);
       return;
@@ -338,11 +364,28 @@ function TruckForm({
         <TextField
           label="Body volume (cu.m)"
           inputMode="decimal"
-          value={bodyVolume}
+          value={dimVolume !== null ? String(dimVolume) : bodyVolume}
           onChange={(e) => setBodyVolume(e.target.value)}
-          hint="Used as the hauled quantity when there's no weighbridge ticket"
+          readOnly={dimVolume !== null}
+          hint={dimVolume !== null ? "Length × width × height" : "Or fill in the body dimensions below"}
           required
         />
+        <fieldset className="col-span-2">
+          <legend className="mb-1 text-sm font-medium text-slate-700">
+            Body dimensions (m) — fills in L × W × H on delivery and withdrawal slips
+          </legend>
+          <div className="grid grid-cols-3 gap-3">
+            {(["length", "width", "height"] as const).map((k) => (
+              <TextField
+                key={k}
+                label={`Body ${k} (m)`}
+                inputMode="decimal"
+                value={dims[k]}
+                onChange={(e) => setDims((d) => ({ ...d, [k]: e.target.value }))}
+              />
+            ))}
+          </div>
+        </fieldset>
         <SelectField
           label="Hauler"
           value={haulerCode}

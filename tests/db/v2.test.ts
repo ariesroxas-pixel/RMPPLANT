@@ -56,7 +56,7 @@ describe("purchase orders (receiving)", () => {
     await refused(record(c, ENTRIES.delivery), /is closed/);
     await refused(
       (await as(PEOPLE.erwin)).rpc("set_purchase_order_status", { p_id: PO_ID, p_status: "cancelled" }),
-      /close it instead/,
+      /needs Admin approval/,
     );
   });
 
@@ -77,7 +77,7 @@ describe("purchase orders (receiving)", () => {
           lines: [{ materialCode: "RCA", quantity: 5 }],
         },
       }),
-      /already on this PO/,
+      /need Admin approval/,
     );
     await refused(
       (await as(PEOPLE.carmela)).rpc("save_purchase_order", {
@@ -89,7 +89,7 @@ describe("purchase orders (receiving)", () => {
           lines: [{ materialCode: "BOULDERS", quantity: 5 }],
         },
       }),
-      /permission/,
+      /need Admin approval/,
     );
   });
 });
@@ -188,17 +188,17 @@ describe("issuance", () => {
       (await as(PEOPLE.carmela)).rpc("save_requisition", { p: rs({ docNumber: "R-9", unitCode: "SITE1" }) }),
       /RS is for a plant/,
     );
-    await refused((await as(PEOPLE.carmela)).rpc("save_requisition", { p: rs({ id }) }), /permission/);
+    await refused((await as(PEOPLE.carmela)).rpc("save_requisition", { p: rs({ id }) }), /need Admin approval/);
     await ok(record(PEOPLE.carmela, issue(id)));
     await refused(
       (await as(PEOPLE.erwin)).rpc("save_requisition", {
         p: rs({ id, lines: [{ materialCode: "G1", description: "", quantity: 5, unit: "cu.m" }] }),
       }),
-      /already issued/,
+      /need Admin approval/,
     );
     await refused(
       (await as(PEOPLE.erwin)).rpc("set_requisition_status", { p_id: id, p_status: "cancelled" }),
-      /close it/,
+      /needs Admin approval/,
     );
     await ok((await as(PEOPLE.erwin)).rpc("set_requisition_status", { p_id: id, p_status: "closed" }));
     await refused(record(PEOPLE.carmela, issue(id)), /is closed/);
@@ -259,7 +259,6 @@ describe("coded loader bucket forms", () => {
     await refused(record(c, lbb({ buckets: 11, quantity: 16.5 })), /doesn't match the hourly counts/);
     await refused(record(c, lbb({ hours: [...hours, { slot: "07", buckets: 0, note: "" }] })), /only once/);
     await refused(record(c, lbb({ hours: [{ slot: "24", buckets: 10, note: "" }] })), /Unknown hour/);
-    await refused(record(c, lbb({ formNumber: " " })), /LBB# is required/);
     await ok(record(c, lbb()));
     const { data } = await admin.from("ledger").select("entry").eq("type", "feed").single();
     expect(data?.entry.formNumber).toBe("LBB-001");
@@ -279,7 +278,108 @@ describe("coded loader bucket forms", () => {
     await ok(record(c, lba({ materialCode: "WASTE" })));
     await refused(
       record(c, lba({ formNumber: "LBA-002", method: "tonnes", tons: 24, buckets: null, bucketCapacity: null })),
-      /only for loader bucket forms/,
+      /same measure/,
     );
+  });
+});
+
+describe("optional conversion factors; the encoder chooses buckets or tonnes", () => {
+  const hours = [
+    { slot: "07", tons: 9, note: "" },
+    { slot: "08", tons: 7, note: "" },
+  ];
+  const tonnesForm = (extra: Record<string, unknown> = {}) => ({
+    ...ENTRIES.feed,
+    formNumber: "LBB-T1",
+    method: "tonnes",
+    buckets: null,
+    bucketCapacity: null,
+    tons: 16,
+    quantity: 10,
+    hours,
+    ...extra,
+  });
+
+  it("LBB# in tonnes: tonnes ÷ unit weight; hours in tonnes must add up", async () => {
+    const c = PEOPLE.carmela;
+    await refused(record(c, tonnesForm({ tons: 17, quantity: 10.625 })), /tonnes don't match/);
+    await refused(
+      record(c, tonnesForm({ hours: [{ slot: "07", buckets: 16, note: "" }] })),
+      /same measure|don't match/,
+    );
+    await ok(record(c, tonnesForm()));
+  });
+
+  it("a material without a factor can be encoded only in the other measure", async () => {
+    const c = PEOPLE.carmela;
+    // Only an Admin clears a factor.
+    const { data: g1 } = await admin.from("materials").select("*").eq("code", "BOULDERS").single();
+    await refused(
+      (await as(PEOPLE.billingOnly)).rpc("save_master", {
+        p_kind: "materials",
+        p_record: { ...g1, unit_weight: null },
+      }),
+      /permission|selling price/,
+    );
+    await ok(
+      (await as(PEOPLE.aries)).rpc("save_master", { p_kind: "materials", p_record: { ...g1, unit_weight: null } }),
+    );
+    await refused(record(c, tonnesForm({ unitWeight: null })), /has no unit weight/);
+    // Buckets still work; the entry carries no unit weight.
+    await refused(record(c, { ...ENTRIES.feed, formNumber: "LBB-B1" }), /unit weight .* has changed/);
+    await ok(record(c, { ...ENTRIES.feed, formNumber: "LBB-B1", unitWeight: null }));
+    await ok(
+      (await as(PEOPLE.aries)).rpc("save_master", {
+        p_kind: "materials",
+        p_record: { ...g1, unit_weight: 1.6, bucket_capacity: null },
+      }),
+    );
+    await refused(record(c, { ...ENTRIES.feed, formNumber: "LBB-B2" }), /has no bucket capacity/);
+    await ok(record(c, tonnesForm({ formNumber: "LBB-T2" })));
+  });
+
+  it("withdrawal slip in loader buckets: buckets × bucket capacity", async () => {
+    const c = PEOPLE.carmela;
+    const id = (
+      await ok(
+        (await as(c)).rpc("save_requisition", {
+          p: {
+            docType: "RS",
+            docNumber: "RS-B",
+            unitCode: "BATCHING",
+            date: TODAY,
+            lines: [
+              { materialCode: "G1", description: "", quantity: 20, unit: "cu.m" },
+              { materialCode: "G1", description: "", quantity: 30, unit: "ton" },
+            ],
+          },
+        }),
+      )
+    ).data as string;
+    const slip = (extra: Record<string, unknown>) => ({
+      type: "issuance",
+      requisitionId: id,
+      docType: "RS",
+      docNumber: "RS-B",
+      unitCode: "BATCHING",
+      lineIndex: 0,
+      materialCode: "G1",
+      unit: "cu.m",
+      method: "buckets",
+      buckets: 4,
+      bucketCapacity: 1.5,
+      issuedQty: 6,
+      quantity: 6,
+      slipNumber: "WS-B1",
+      plateNumber: "",
+      receivedBy: "",
+      ...extra,
+    });
+    await refused(record(c, slip({ bucketCapacity: 2, issuedQty: 8, quantity: 8 })), /bucket capacity/);
+    await refused(record(c, slip({ quantity: 7, issuedQty: 7 })), /doesn't match/);
+    await ok(record(c, slip({})));
+    // A ton line: 6 cu.m × 1.6 = 9.6 t off the RS.
+    await ok(record(c, slip({ slipNumber: "WS-B2", lineIndex: 1, unit: "ton", issuedQty: 9.6, unitWeight: 1.6 })));
+    await refused(record(c, slip({ slipNumber: "WS-B3", method: "litres" })), /Unknown measuring method/);
   });
 });

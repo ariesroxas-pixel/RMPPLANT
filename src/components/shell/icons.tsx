@@ -10,6 +10,13 @@ const PATHS = {
       <rect x="3" y="16" width="7" height="5" rx="1" />
     </>
   ),
+  megaphone: (
+    <>
+      <path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z" />
+      <path d="M17 9a4 4 0 0 1 0 6" />
+      <path d="M19.5 6.5a8 8 0 0 1 0 11" />
+    </>
+  ),
   help: (
     <>
       <circle cx="12" cy="12" r="9" />

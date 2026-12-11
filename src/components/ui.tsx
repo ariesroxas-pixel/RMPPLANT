@@ -49,7 +49,7 @@ export function TextField({
       </label>
       <input
         id={id}
-        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-slate-100"
+        className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600 disabled:bg-slate-100 read-only:bg-slate-100"
         {...props}
       />
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
@@ -145,18 +145,35 @@ export function PageHeader({
   title,
   description,
   actions,
+  printable = false,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  /** Adds a Print button; the printout gets the company heading. */
+  printable?: boolean;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {description && <p className="text-sm text-slate-600">{description}</p>}
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 print:mb-3 print:border-b-2 print:border-black print:pb-2">
+      <div className="flex items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- static export */}
+        <img src="/bigben-logo.png" alt="" className="hidden h-10 w-auto print:block" width={120} height={40} />
+        <div>
+          <div className="hidden text-xs font-semibold print:block">RMP Plant · Big Ben Group</div>
+          <h1 className="text-xl font-semibold">{title}</h1>
+          {description && <p className="text-sm text-slate-600 print:hidden">{description}</p>}
+        </div>
       </div>
-      {actions}
+      {(actions || printable) && (
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {printable && (
+            <Button variant="secondary" onClick={() => window.print()}>
+              Print
+            </Button>
+          )}
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

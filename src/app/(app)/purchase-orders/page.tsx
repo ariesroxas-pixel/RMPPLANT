@@ -5,11 +5,14 @@ import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
 import { AddItemButton } from "@/components/master/AddItemButton";
 import { FormErrors } from "@/components/master/PartyForm";
+import { CorrectionBadge, ReasonForm, canCorrect } from "@/components/ledger/Corrections";
 import { Alert, Badge, Button, Card, Dialog, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
+import { requestDocumentEdit, requestDocumentVoid, useCorrections } from "@/lib/corrections/data";
 import { friendlyError } from "@/lib/format";
 import { activeOnly, todayInManila, useMasters } from "@/lib/ledger/data";
 import { normalizeDocNumber } from "@/lib/ledger/entries";
-import { formatQty, numberText, toNumber } from "@/lib/master/form";
+import { formatPeso as peso, formatQty, numberText, toNumber } from "@/lib/master/form";
+
 import {
   savePurchaseOrder,
   STATUS_TONE,
@@ -28,13 +31,20 @@ export default function PurchaseOrdersPage() {
   const { progress, error } = usePoProgress();
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [editing, setEditing] = useState<PurchaseOrder | null>(null);
+  const [voiding, setVoiding] = useState<PurchaseOrder | null>(null);
+  const corrections = useCorrections();
   const [formKey, setFormKey] = useState(0);
   const canManage = can("managePurchaseOrders");
+  const [search, setSearch] = useState("");
+  const term = search.trim().toUpperCase();
+  const shown = (progress ?? []).filter(
+    (p) => !term || p.order.poNumber.includes(term) || p.order.rsReference.includes(term),
+  );
 
   if (!can("recordReceiving")) return <Alert tone="error">You don&apos;t have access to purchase orders.</Alert>;
 
   async function changeStatus(p: PoProgress, status: DocStatus) {
-    const verb = { open: "Reopen", closed: "Close", cancelled: "Cancel" }[status];
+    const verb = { open: "Reopen", closed: "Close", cancelled: "Void" }[status];
     if (!window.confirm(`${verb} PO# ${p.order.poNumber}?`)) return;
     try {
       await setPurchaseOrderStatus(p.order.id, status);
@@ -80,49 +90,89 @@ export default function PurchaseOrdersPage() {
         )}
 
         <Card title="Purchase orders">
+          <TextField
+            label="Find PO#"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="PO# or RS# reference"
+            className="mb-3 max-w-sm"
+          />
           {!progress ? (
             <Spinner />
           ) : (
             <DataTable
               caption="Purchase orders"
-              rows={progress}
+              rows={shown}
               rowKey={(p) => p.order.id}
-              empty="No purchase orders yet."
+              empty={term ? `No PO# matching ${term}.` : "No purchase orders yet."}
               columns={[
                 { header: "Date", cell: (p) => p.order.date, className: "whitespace-nowrap" },
-                { header: "PO#", cell: (p) => p.order.poNumber, className: "font-mono" },
+                {
+                  header: "PO#",
+                  cell: (p) => (
+                    <>
+                      <div className="font-mono">{p.order.poNumber}</div>
+                      {p.order.rsReference && <div className="text-xs text-slate-500">RS# {p.order.rsReference}</div>}
+                    </>
+                  ),
+                },
                 { header: "Supplier", cell: (p) => supplierName(p.order.supplierCode) },
                 {
                   header: "Materials",
                   cell: (p) =>
-                    p.lines.map((l) => `${materialName(l.materialCode)} ${formatQty(l.quantity)}`).join(" · "),
+                    p.order.lines
+                      .map(
+                        (l) =>
+                          `${materialName(l.materialCode)} ${formatQty(l.quantity)}${l.unitPrice !== undefined ? ` @ ${peso(l.unitPrice)}` : ""}`,
+                      )
+                      .join(" · "),
                 },
                 { header: "Ordered", numeric: true, cell: (p) => formatQty(p.ordered) },
+                {
+                  header: "Amount",
+                  numeric: true,
+                  cell: (p) =>
+                    p.order.lines.some((l) => l.unitPrice !== undefined)
+                      ? peso(p.order.lines.reduce((sum, l) => sum + l.quantity * (l.unitPrice ?? 0), 0))
+                      : "—",
+                },
                 { header: "Delivered", numeric: true, cell: (p) => formatQty(p.delivered) },
                 { header: "Balance", numeric: true, cell: (p) => formatQty(p.balance) },
-                { header: "Status", cell: (p) => <Badge tone={STATUS_TONE[p.order.status]}>{p.order.status}</Badge> },
+                {
+                  header: "Status",
+                  cell: (p) => (
+                    <span className="flex flex-wrap items-center gap-1">
+                      <Badge tone={STATUS_TONE[p.order.status]}>
+                        {p.order.status === "cancelled" ? "void" : p.order.status}
+                      </Badge>
+                      <CorrectionBadge ids={[p.order.id]} corrections={corrections} />
+                    </span>
+                  ),
+                },
                 { header: "Encoded by", cell: (p) => p.order.createdByName },
                 {
                   header: "",
                   cell: (p) =>
-                    canManage &&
                     p.order.status !== "cancelled" && (
                       <div className="flex flex-wrap gap-1">
-                        <Button variant="secondary" disabled={!online} onClick={() => setEditing(p.order)}>
-                          Edit
-                        </Button>
-                        {p.order.status === "open" ? (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "closed")}>
-                            Close
-                          </Button>
-                        ) : (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "open")}>
-                            Reopen
+                        {canCorrect([p.order.id], corrections) && (
+                          <Button variant="secondary" disabled={!online} onClick={() => setEditing(p.order)}>
+                            Edit
                           </Button>
                         )}
-                        {p.deliveries.length === 0 && (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "cancelled")}>
-                            Cancel
+                        {canManage &&
+                          (p.order.status === "open" ? (
+                            <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "closed")}>
+                              Close
+                            </Button>
+                          ) : (
+                            <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "open")}>
+                              Reopen
+                            </Button>
+                          ))}
+                        {p.deliveries.length === 0 && canCorrect([p.order.id], corrections) && (
+                          <Button variant="secondary" disabled={!online} onClick={() => setVoiding(p.order)}>
+                            Void
                           </Button>
                         )}
                       </div>
@@ -134,15 +184,41 @@ export default function PurchaseOrdersPage() {
         </Card>
       </div>
 
-      <Dialog open={editing !== null} title={`Edit PO# ${editing?.poNumber ?? ""}`} onClose={() => setEditing(null)}>
+      <Dialog
+        open={editing !== null}
+        title={`Request edit of PO# ${editing?.poNumber ?? ""}`}
+        onClose={() => setEditing(null)}
+      >
         {editing && (
           <PoForm
             order={editing}
+            request
             existing={(progress ?? []).map((p) => p.order.poNumber).filter((n) => n !== editing.poNumber)}
             onCancel={() => setEditing(null)}
             onSaved={(text) => {
               setEditing(null);
               setMessage({ tone: "success", text });
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={voiding !== null} title="Request void" onClose={() => setVoiding(null)}>
+        {voiding && (
+          <ReasonForm
+            text={`Void PO# ${voiding.poNumber}?`}
+            action="Send void for approval"
+            hint="The Admin approves. A PO with deliveries can't be voided: void its deliveries first, or close it."
+            onCancel={() => setVoiding(null)}
+            onConfirm={async (notes) => {
+              const po = voiding;
+              setVoiding(null);
+              try {
+                await requestDocumentVoid("purchaseOrder", po.id, `PO# ${po.poNumber}`, notes);
+                setMessage({ tone: "success", text: `Void of PO# ${po.poNumber} sent to the Admin for approval.` });
+              } catch (err) {
+                setMessage({ tone: "error", text: friendlyError(err) });
+              }
             }}
           />
         )}
@@ -156,31 +232,38 @@ function PoForm({
   existing,
   onSaved,
   onCancel,
+  request = false,
 }: {
   order: PurchaseOrder | null;
   existing: string[];
   onSaved: (message: string) => void;
   onCancel?: () => void;
+  /** Changes to a saved PO are sent to the Admin for approval. */
+  request?: boolean;
 }) {
   const online = useOnline();
   const masters = useMasters();
   const suppliers = activeOnly(masters.suppliers);
   const raw = activeOnly(masters.materials).filter(([, m]) => m.type === "raw");
   const [form, setForm] = useState({
+    rsReference: order?.rsReference ?? "",
     poNumber: order?.poNumber ?? "",
     supplierCode: order?.supplierCode ?? suppliers[0]?.[0] ?? "",
     date: order?.date ?? todayInManila(),
     notes: order?.notes ?? "",
   });
   const [lines, setLines] = useState(
-    order?.lines.map((l) => ({ materialCode: l.materialCode, quantity: numberText(l.quantity) })) ?? [
-      { materialCode: raw[0]?.[0] ?? "", quantity: "" },
-    ],
+    order?.lines.map((l) => ({
+      materialCode: l.materialCode,
+      quantity: numberText(l.quantity),
+      unitPrice: l.unitPrice === undefined ? "" : numberText(l.unitPrice),
+    })) ?? [{ materialCode: raw[0]?.[0] ?? "", quantity: "", unitPrice: "" }],
   );
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [reason, setReason] = useState("");
   const set = (field: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [field]: value }));
-  const setLine = (i: number, field: "materialCode" | "quantity", value: string) =>
+  const setLine = (i: number, field: "materialCode" | "quantity" | "unitPrice", value: string) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [field]: value } : l)));
   // Master data may still be loading when the form first renders: fall back to the first choice.
   const supplierCode = form.supplierCode || suppliers[0]?.[0] || "";
@@ -193,17 +276,35 @@ function PoForm({
     if (!poNumber) problems.push("Enter the PO#.");
     if (existing.includes(poNumber)) problems.push(`PO# ${poNumber} already exists.`);
     if (!supplierCode) problems.push("Choose the supplier.");
-    const parsed = lines.map((l) => ({ materialCode: lineMaterial(l.materialCode), quantity: toNumber(l.quantity) }));
+    const parsed = lines.map((l) => ({
+      materialCode: lineMaterial(l.materialCode),
+      quantity: toNumber(l.quantity),
+      ...(l.unitPrice.trim() === "" ? {} : { unitPrice: toNumber(l.unitPrice) }),
+    }));
+    if (parsed.some((l) => l.unitPrice !== undefined && !(l.unitPrice >= 0)))
+      problems.push("Price per item must be a number from 0.");
     if (parsed.length === 0) problems.push("Add at least one material.");
     if (parsed.some((l) => !l.materialCode)) problems.push("Choose a material on every line.");
     if (parsed.some((l) => !(l.quantity > 0))) problems.push("Every quantity must be greater than 0.");
     if (new Set(parsed.map((l) => l.materialCode)).size !== parsed.length) {
       problems.push("Each material can appear only once on a PO.");
     }
+    if (request && !reason.trim()) problems.push("Give the reason for the edit.");
     setErrors(problems);
     if (problems.length > 0) return;
     setSaving(true);
     try {
+      if (request && order) {
+        await requestDocumentEdit(
+          "purchaseOrder",
+          order.id,
+          { ...form, supplierCode, poNumber, lines: parsed, notes: form.notes.trim() },
+          `PO# ${order.poNumber}`,
+          reason.trim(),
+        );
+        onSaved(`Edit of PO# ${order.poNumber} sent to the Admin for approval.`);
+        return;
+      }
       await savePurchaseOrder({
         id: order?.id,
         ...form,
@@ -247,6 +348,13 @@ function PoForm({
           ))}
         </SelectField>
         <TextField label="PO date" type="date" value={form.date} onChange={(e) => set("date")(e.target.value)} />
+        <TextField
+          label="RS# reference"
+          value={form.rsReference}
+          onChange={(e) => set("rsReference")(e.target.value.toUpperCase())}
+          maxLength={40}
+          hint="The RS this PO was raised for (optional)"
+        />
       </div>
       <div className="space-y-2">
         <div className="text-sm font-medium text-slate-700">Materials ordered</div>
@@ -272,6 +380,18 @@ function PoForm({
               className="w-40"
               required
             />
+            <TextField
+              label="Price per item (₱/cu.m)"
+              inputMode="decimal"
+              value={line.unitPrice}
+              onChange={(e) => setLine(i, "unitPrice", e.target.value)}
+              className="w-44"
+            />
+            {toNumber(line.quantity) > 0 && toNumber(line.unitPrice) > 0 && (
+              <span className="pb-2 text-sm text-slate-600 tabular-nums">
+                = {peso(toNumber(line.quantity) * toNumber(line.unitPrice))}
+              </span>
+            )}
             {lines.length > 1 && (
               <Button variant="secondary" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
                 Remove
@@ -282,13 +402,23 @@ function PoForm({
         {lines.length < 20 && (
           <Button
             variant="secondary"
-            onClick={() => setLines((ls) => [...ls, { materialCode: raw[0]?.[0] ?? "", quantity: "" }])}
+            onClick={() => setLines((ls) => [...ls, { materialCode: raw[0]?.[0] ?? "", quantity: "", unitPrice: "" }])}
           >
             Add line
           </Button>
         )}
       </div>
       <TextField label="Notes" value={form.notes} onChange={(e) => set("notes")(e.target.value)} maxLength={300} />
+      {request && (
+        <TextField
+          label="Reason for the edit"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={300}
+          hint="The Admin approves the change"
+          required
+        />
+      )}
       <div className="flex justify-end gap-2">
         {onCancel && (
           <Button variant="secondary" onClick={onCancel}>
@@ -296,7 +426,7 @@ function PoForm({
           </Button>
         )}
         <Button type="submit" disabled={!online || saving}>
-          {saving ? "Saving…" : order ? "Save changes" : "Save PO"}
+          {saving ? "Saving…" : request ? "Send edit for approval" : "Save PO"}
         </Button>
       </div>
     </form>

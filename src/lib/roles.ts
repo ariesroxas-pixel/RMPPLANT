@@ -32,6 +32,7 @@ export const CAPABILITIES = {
   manageMaterials: ["admin", "manager"],
   /** Bucket capacity and unit weight (tonnes ↔ cu.m) of existing materials. */
   changeConversionFactors: ["admin"],
+  changeMaterialCodes: ["admin"],
   recordReceiving: ["admin", "manager", "inventoryController", "staff"],
   managePurchaseOrders: ["admin", "manager", "inventoryController"],
   recordProduction: ["admin", "manager", "inventoryController", "staff"],
@@ -44,6 +45,10 @@ export const CAPABILITIES = {
   recordSurveyCounts: ["admin", "manager", "inventoryController", "auditor"],
   requestAdjustments: ["admin", "manager", "inventoryController", "auditor"],
   approveAdjustments: ["admin", "manager"],
+  /** Ask to void or edit a saved entry, PO or RS/PO (all encoders; the Auditor may ask for a void). */
+  requestCorrections: ["admin", "manager", "inventoryController", "staff", "auditor"],
+  /** Approve or reject a void or edit (never one's own). */
+  approveCorrections: ["admin"],
   closePeriods: ["admin", "manager", "inventoryController"],
   viewCosts: ["admin", "manager", "inventoryController"],
   viewInventory: ["admin", "manager", "inventoryController", "billing", "staff", "auditor"],
@@ -51,6 +56,8 @@ export const CAPABILITIES = {
   importMasterData: ["admin", "manager"],
   setOpeningBalances: ["admin"],
   manageSettings: ["admin"],
+  /** The Head (Manager) or Admin posts announcements. */
+  postAnnouncements: ["admin", "manager"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Capability = keyof typeof CAPABILITIES;

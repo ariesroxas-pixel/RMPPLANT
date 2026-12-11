@@ -28,24 +28,14 @@ import {
   usePeriods,
   type PeriodDoc,
 } from "@/lib/inventory/data";
-import { buildMur, MUR_TITLES, type MurKind, type MurNames } from "@/lib/inventory/mur";
+import { buildMur, MUR_TITLES, type MurKind } from "@/lib/inventory/mur";
+import { namesFrom } from "@/lib/inventory/names";
 import { fillMurTemplate, murFileName, MUR_TEMPLATE } from "@/lib/inventory/murExcel";
-import { todayInManila, useMasters, type Masters } from "@/lib/ledger/data";
+import { todayInManila, useMasters } from "@/lib/ledger/data";
 import { downloadFile } from "@/lib/master/excel";
 import { formatQty } from "@/lib/master/form";
 import { useCompanySettings } from "@/lib/billing/data";
 import { useOnline } from "@/lib/useOnline";
-
-function namesFrom(masters: Masters): MurNames {
-  const names = <T extends { name: string }>(map: Map<string, T>) => new Map([...map].map(([k, v]) => [k, v.name]));
-  return {
-    suppliers: names(masters.suppliers),
-    operators: names(masters.operators),
-    haulers: names(masters.haulers),
-    mixes: names(masters.mixes),
-    requestingUnits: names(masters.requestingUnits),
-  };
-}
 
 interface ClosingPreview {
   month: Month;

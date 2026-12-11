@@ -24,6 +24,8 @@ export const STATUS_TONE: Record<DocStatus, "green" | "slate" | "red"> = {
 export interface PoLine {
   materialCode: string;
   quantity: number;
+  /** Price per item (₱ per cu.m), when given. */
+  unitPrice?: number;
 }
 
 export interface PurchaseOrder {
@@ -34,6 +36,8 @@ export interface PurchaseOrder {
   lines: PoLine[];
   status: DocStatus;
   notes: string;
+  /** RS# the PO was raised for (reference only). */
+  rsReference: string;
   createdByName: string;
   createdAt: string;
 }
@@ -49,7 +53,15 @@ async function loadPurchaseOrders(): Promise<PurchaseOrder[]> {
   );
   return rows.map((row) => {
     const po = camelRow<PurchaseOrder>(row);
-    return { ...po, lines: (po.lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity) })) };
+    return {
+      ...po,
+      rsReference: po.rsReference ?? "",
+      lines: (po.lines ?? []).map((l) => ({
+        ...l,
+        quantity: Number(l.quantity),
+        unitPrice: l.unitPrice === undefined || l.unitPrice === null ? undefined : Number(l.unitPrice),
+      })),
+    };
   });
 }
 
@@ -66,6 +78,7 @@ export interface NewPurchaseOrder {
   date: string;
   lines: PoLine[];
   notes: string;
+  rsReference: string;
 }
 
 export async function savePurchaseOrder(po: NewPurchaseOrder): Promise<string> {

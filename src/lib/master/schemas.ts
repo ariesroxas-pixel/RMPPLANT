@@ -69,8 +69,10 @@ export const materialSchema = z.object({
   name: name("Name"),
   type: z.enum(MATERIAL_TYPES, { error: "Type must be raw, product, byproduct or blended." }),
   murReport: z.enum(MUR_REPORTS, { error: "MUR report must be boulders, rca, aggregates or none." }),
-  bucketCapacity: positive("Bucket capacity (cu.m per bucket)"),
-  unitWeight: positive("Unit weight (t per cu.m)"),
+  /** cu.m per loader bucket; optional (blank = this material can't be encoded in buckets). */
+  bucketCapacity: positive("Bucket capacity (cu.m per bucket)").nullable().default(null),
+  /** Tonnes per cu.m; optional (blank = this material can't be encoded in tonnes). */
+  unitWeight: positive("Unit weight (t per cu.m)").nullable().default(null),
   sellingPrice: nonNegative("Selling price"),
   reorderPoint: nonNegative("Reorder point"),
   /** Below this the stock is critical (should be lower than the reorder point). */
@@ -170,6 +172,10 @@ export const truckSchema = z.object({
     .refine((plate) => plateId(plate).length >= 2, "Plate number needs letters or digits."),
   haulerCode: code,
   bodyVolume: positive("Body volume (cu.m)"),
+  /** Body inside dimensions (m), so L × W × H fills in by itself on delivery and WS forms. */
+  bodyLength: positive("Body length (m)").lt(30, "Body length looks too large.").nullable().optional(),
+  bodyWidth: positive("Body width (m)").lt(10, "Body width looks too large.").nullable().optional(),
+  bodyHeight: positive("Body height (m)").lt(10, "Body height looks too large.").nullable().optional(),
   active: z.boolean(),
 });
 export type Truck = z.infer<typeof truckSchema>;

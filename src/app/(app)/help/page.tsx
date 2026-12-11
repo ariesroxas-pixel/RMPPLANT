@@ -22,6 +22,43 @@ const L = ({ href, children }: { href: string; children: ReactNode }) => (
 
 const GUIDES: Guide[] = [
   {
+    id: "new",
+    title: "What's new",
+    roles: ["admin", "manager", "inventoryController", "billing", "staff", "auditor"],
+    body: (
+      <ul>
+        <li>
+          <strong>Automatic numbers:</strong> LBB#, LBA#, WS No. and stock adjustments (ADJ) are numbered by the system
+          when saved: LBB-000001, LBA-000001, WS-000001, ADJ-000001. Leave the number box alone.
+        </li>
+        <li>
+          <strong>Volume by L × W × H or weighbridge</strong> on <L href="/deliveries/">Receive delivery</L> and the{" "}
+          <L href="/withdrawals/">Withdrawal slip</L>: choose the method, then type the truck body length, width and
+          height, or the empty and loaded weights (net ÷ unit weight). Trucks with their body dimensions in{" "}
+          <L href="/suppliers/">Suppliers, trucks &amp; operators</L> fill in L × W × H when the plate is typed.
+        </li>
+        <li>
+          <strong>Production:</strong> choose Loader bucket or Mobile Automation first; then the hourly grid shows.
+          Encode the day&apos;s waste first; the <L href="/production-summary/">Production summary</L> shows each
+          aggregate as a % of (boulders hauled − waste).
+        </li>
+        <li>
+          <strong>PO:</strong> price per item and RS# reference; find a PO# in{" "}
+          <L href="/po-monitoring/">Purchase order monitoring</L>. <strong>RS/PO:</strong> type the item code or
+          description (the other fills in), and the address / project, which shows on the withdrawal slip. RS/PO status:
+          open, in progress, closed.
+        </li>
+        <li>
+          <strong>Print:</strong> each withdrawal slip (F-IM-2.1b), stock adjustments (ADJ) and every report. The{" "}
+          <L href="/stock-card/">Stock card (movement)</L> shows each In and Out with cost and remarks.
+        </li>
+        <li>
+          <strong>Announcements</strong> from the Head show on the dashboard, with last month vs this month charts.
+        </li>
+      </ul>
+    ),
+  },
+  {
     id: "basics",
     title: "The basics (everyone)",
     roles: ["admin", "manager", "inventoryController", "billing", "staff", "auditor"],
@@ -40,8 +77,10 @@ const GUIDES: Guide[] = [
         </li>
         <li>Install it like a program: in Chrome or Edge, click the install icon in the address bar.</li>
         <li>
-          Entries are never edited or deleted. A mistake is fixed with a <em>reversal</em> (ask the Inventory
-          Controller). Every change is recorded in the audit log.
+          Saved entries, POs and RS/POs are changed only with the Admin&apos;s approval: click <em>Edit</em> or{" "}
+          <em>Void</em> in the list, give the reason and send it. The Admin approves it in{" "}
+          <L href="/adjustments/">Approvals &amp; adjustments</L> (never their own request). Until then the entry stays
+          as it is. Every change is recorded in the audit log.
         </li>
         <li>
           Sign in: click your name under <em>Quick select account</em> (or type your username, the part of your email
@@ -77,17 +116,22 @@ const GUIDES: Guide[] = [
           </li>
         </ol>
         <h4>Production</h4>
+        <p>
+          On every form, choose <strong>Encode in: Loader buckets or Tonnes</strong>. Buckets are multiplied by the
+          material&apos;s bucket capacity; tonnes are divided by its unit weight. A material without that factor in
+          Materials can only be encoded in the other measure.
+        </p>
         <ol>
           <li>
             <L href="/hauling/">Loader bucket form - Boulders</L> (F-PR-3.3): copy the paper form. Type the LBB#, date,
-            operator and material, then the number of bucket loads and any issues for each hour (7:00am to 7:00am). The
-            day&apos;s total is taken out of stock.
+            operator and material, then the bucket loads (or tonnes) and any issues for each hour (7:00am to 7:00am).
+            The day&apos;s total is taken out of stock.
           </li>
           <li>
             <L href="/loader-forms/">Loader bucket form - Aggregates</L> (F-PR-3.4): type the LBA#, date and operator,
-            then the full buckets of G1, G3/4, G3/8 and S1 for each hour (8:00am to 8:00am). Each material&apos;s total
-            is added to stock. When Mobile Automation is turned on, you can type its tonnes instead. Waste estimates and
-            blending are on the same page.
+            then the full buckets (or tonnes) of G1, G3/4, G3/8 and S1 for each hour (8:00am to 8:00am). Each
+            material&apos;s total is added to stock. When Mobile Automation is turned on, you can type its tonnes
+            instead. Waste estimates and blending are on the same page.
           </li>
           <li>
             See totals per day in the <L href="/production-summary/">Production summary</L>.
@@ -102,9 +146,9 @@ const GUIDES: Guide[] = [
           </li>
           <li>
             When the truck loads, open <L href="/withdrawals/">Withdrawal slip</L> (F-IM-2.1b) and copy the paper slip:
-            WS No., date, PO/RS#, driver, helper, body/plate#, the material, and the Qty/Vol in tonnes. The system
-            converts the tonnes to cu.m with the material&apos;s unit weight. An RS/PO must be encoded first; partial
-            withdrawals are fine.
+            WS No., date, PO/RS#, driver, helper, body/plate#, the material, and the Qty/Vol in tonnes or loader buckets
+            (your choice). The system converts it to cu.m with the material&apos;s unit weight or bucket capacity. An
+            RS/PO must be encoded first; partial withdrawals are fine.
           </li>
           <li>
             Follow up in <L href="/issuance-report/">Issuance monitoring</L> (requested vs issued vs remaining).
@@ -117,8 +161,9 @@ const GUIDES: Guide[] = [
             save anyway only if it truly is a second slip with the same number.
           </li>
           <li>
-            <strong>Wrong entry saved</strong>: tell Erwin the Q.DR# / RS# and what was wrong. He requests a reversal;
-            you then encode it again correctly.
+            <strong>Wrong entry saved</strong>: find it in the list under the form and click <em>Edit</em> (the form
+            fills in; correct it, give the reason, then <em>Send edit for approval</em>) or <em>Void</em> (double
+            entry). The Admin approves it.
           </li>
           <li>
             <strong>&quot;Not saved&quot;</strong> in red: the month may already be closed, or a master record is
@@ -148,8 +193,8 @@ const GUIDES: Guide[] = [
             delivery?) and duplicates.
           </li>
           <li>
-            For a wrong entry: <L href="/adjustments/">Adjustments</L> → Reverse a wrong entry → find it by Q.DR# →
-            Request reversal. Aries approves it.
+            For a wrong entry: Edit or Void it from its page, or <L href="/adjustments/">Approvals &amp; adjustments</L>{" "}
+            → Void a wrong entry. The Admin approves it.
           </li>
         </ul>
         <h4>Month-end</h4>
@@ -198,8 +243,9 @@ const GUIDES: Guide[] = [
     body: (
       <ul>
         <li>
-          <L href="/adjustments/">Adjustments</L>: approve or reject requests (never your own). Approval updates stock
-          immediately, dated today.
+          <L href="/adjustments/">Approvals &amp; adjustments</L>: approve or reject requests (never your own). Only an
+          Admin decides voids and edits of entries, POs and RS/POs; stock adjustments can be decided by a Manager or
+          Admin. A void is reversed today; an edit replaces the entry with the corrected one.
         </li>
         <li>
           <L href="/periods/">Period closing</L>: you can reopen the most recently closed month if a late correction is
@@ -207,7 +253,8 @@ const GUIDES: Guide[] = [
         </li>
         <li>
           <L href="/materials/">Materials</L>: reorder points, critical levels, standard costs and prices. Only Admin
-          can change the conversion factors (bucket capacity, unit weight). Changes apply to new entries only.
+          can change the conversion factors (bucket capacity, unit weight). Both are optional: leave one blank if that
+          material is never encoded that way. Changes apply to new entries only.
         </li>
         <li>
           <L href="/users/">Users</L>: add people with a temporary password, change roles, deactivate leavers (users are

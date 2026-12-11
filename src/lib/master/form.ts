@@ -6,6 +6,11 @@ export function toNumber(text: string): number {
   return cleaned === "" ? Number.NaN : Number(cleaned);
 }
 
+/** Blank → null (an optional number field left empty). */
+export function optionalNumber(text: string): number | null {
+  return text.trim() === "" ? null : toNumber(text);
+}
+
 export function numberText(value: number | undefined | null): string {
   return value === undefined || value === null || Number.isNaN(value) ? "" : String(value);
 }

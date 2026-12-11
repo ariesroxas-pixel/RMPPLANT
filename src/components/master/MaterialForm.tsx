@@ -57,8 +57,8 @@ export function MaterialForm({
     event.preventDefault();
     const result = validateForm(materialSchema, {
       ...form,
-      bucketCapacity: toNumber(form.bucketCapacity),
-      unitWeight: toNumber(form.unitWeight),
+      bucketCapacity: form.bucketCapacity.trim() === "" ? null : toNumber(form.bucketCapacity),
+      unitWeight: form.unitWeight.trim() === "" ? null : toNumber(form.unitWeight),
       sellingPrice: toNumber(form.sellingPrice),
       reorderPoint: toNumber(form.reorderPoint),
       criticalLevel: toNumber(form.criticalLevel),
@@ -113,7 +113,7 @@ export function MaterialForm({
           value={form.code}
           onChange={(e) => set("code")(e.target.value.toUpperCase())}
           disabled={material !== null}
-          hint={material ? "Codes can't be changed." : "e.g. G1, AGG-34, BOULDERS"}
+          hint={material ? "Admin: use Change code in the list." : "e.g. G1, AGG-34, BOULDERS"}
           required
         />
         <TextField
@@ -148,8 +148,7 @@ export function MaterialForm({
           value={form.bucketCapacity}
           onChange={(e) => set("bucketCapacity")(e.target.value)}
           disabled={priceOnly || factorsLocked}
-          hint="Loader bucket → cu.m"
-          required
+          hint="Loader bucket → cu.m · optional"
         />
         <TextField
           label="Unit weight (t/cu.m)"
@@ -157,8 +156,7 @@ export function MaterialForm({
           value={form.unitWeight}
           onChange={(e) => set("unitWeight")(e.target.value)}
           disabled={priceOnly || factorsLocked}
-          hint="Tonnes → cu.m (Mobile Automation)"
-          required
+          hint="Tonnes → cu.m · optional"
         />
         {canSeeCosts && (
           <TextField

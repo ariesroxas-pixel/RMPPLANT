@@ -131,3 +131,105 @@ export function stockLevel(onHand: number, reorderPoint: number, criticalLevel: 
   if (reorderPoint > 0 && onHand <= reorderPoint) return "reorder";
   return "ok";
 }
+
+/** One day of the production summary: boulders hauled, waste, and each aggregate's share. */
+export interface ProductionDay {
+  date: string;
+  /** Boulders / RCA hauled to the crusher (cu.m). */
+  hauled: number;
+  /** Waste estimates plus by-products loaded out (cu.m). */
+  waste: number;
+  /** Hauled − waste: what the aggregate percentages are of. */
+  net: number;
+  /** cu.m per aggregate, in the order of `codes`. */
+  outputs: number[];
+  totalOutput: number;
+  /** % of net per aggregate (null when nothing was hauled net of waste). */
+  percents: (number | null)[];
+  totalPercent: number | null;
+}
+
+const percentOf = (part: number, whole: number) => (whole > 0 ? roundQty((part / whole) * 100, 2) : null);
+
+/**
+ * Production % per day: each aggregate ÷ (boulders hauled − waste). The waste is encoded first
+ * (Waste tab, or a by-product on the LBA form) so the percentages add up to the real yield.
+ * `isWaste` says which materials count as waste (the by-products).
+ */
+export function productionByDay(
+  production: DailyRow[],
+  feed: DailyRow[],
+  isWaste: (materialCode: string) => boolean,
+): { codes: string[]; days: ProductionDay[]; total: ProductionDay } {
+  const codes = [
+    ...new Set(
+      production.filter((r) => r.kind === "production" && !isWaste(r.materialCode)).map((r) => r.materialCode),
+    ),
+  ];
+  const dates = [
+    ...new Set([...production.map((r) => r.date), ...feed.filter((r) => r.kind === "feed").map((r) => r.date)]),
+  ].sort();
+  const build = (date: string, rows: DailyRow[], fed: DailyRow[]): ProductionDay => {
+    const hauled = roundQty(fed.filter((r) => r.kind === "feed").reduce((s, r) => s + r.cell.quantity, 0));
+    const waste = roundQty(
+      rows
+        .filter((r) => r.kind === "waste" || (r.kind === "production" && isWaste(r.materialCode)))
+        .reduce((s, r) => s + r.cell.quantity, 0),
+    );
+    const net = roundQty(hauled - waste);
+    const outputs = codes.map((c) =>
+      roundQty(
+        rows.filter((r) => r.kind === "production" && r.materialCode === c).reduce((s, r) => s + r.cell.quantity, 0),
+      ),
+    );
+    const totalOutput = roundQty(outputs.reduce((s, v) => s + v, 0));
+    return {
+      date,
+      hauled,
+      waste,
+      net,
+      outputs,
+      totalOutput,
+      percents: outputs.map((o) => percentOf(o, net)),
+      totalPercent: percentOf(totalOutput, net),
+    };
+  };
+  const days = dates.map((d) =>
+    build(
+      d,
+      production.filter((r) => r.date === d),
+      feed.filter((r) => r.date === d),
+    ),
+  );
+  return { codes, days, total: build("Total", production, feed) };
+}
+
+/** The dashboard comparison: boulders hauled, aggregate output and aggregates withdrawn (cu.m). */
+export interface MonthTotals {
+  hauled: number;
+  output: number;
+  withdrawn: number;
+}
+
+/**
+ * Totals of entries dated from `from` to `to` (reversed entries left out). Output is the
+ * aggregates produced (by-products / waste not counted); withdrawn is the withdrawal slips.
+ */
+export function periodTotals(
+  entries: DatedEntry[],
+  from: string,
+  to: string,
+  isWaste: (materialCode: string) => boolean,
+): MonthTotals {
+  const totals = { hauled: 0, output: 0, withdrawn: 0 };
+  for (const { entry } of inRange(entries, from, to)) {
+    if (entry.type === "feed") totals.hauled += entry.quantity;
+    else if (entry.type === "production" && !isWaste(entry.materialCode)) totals.output += entry.quantity;
+    else if (entry.type === "issuance") totals.withdrawn += entry.quantity;
+  }
+  return {
+    hauled: roundQty(totals.hauled),
+    output: roundQty(totals.output),
+    withdrawn: roundQty(totals.withdrawn),
+  };
+}

@@ -4,10 +4,14 @@ import { useState, type FormEvent } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
 import { FormErrors } from "@/components/master/PartyForm";
+import { CorrectionBadge, ReasonForm, canCorrect } from "@/components/ledger/Corrections";
 import { Alert, Badge, Button, Card, Dialog, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
+import { requestDocumentEdit, requestDocumentVoid, useCorrections } from "@/lib/corrections/data";
 import { friendlyError } from "@/lib/format";
 import {
   DOC_TYPE_LABELS,
+  SERVE_TONE,
+  serveStatus,
   saveRequisition,
   setRequisitionStatus,
   useRequisitionProgress,
@@ -19,7 +23,7 @@ import {
 import { activeOnly, todayInManila, useMasters } from "@/lib/ledger/data";
 import { normalizeDocNumber } from "@/lib/ledger/entries";
 import { formatQty, numberText, toNumber } from "@/lib/master/form";
-import { STATUS_TONE, type DocStatus } from "@/lib/receiving/data";
+import type { DocStatus } from "@/lib/receiving/data";
 import { useOnline } from "@/lib/useOnline";
 
 const UNIT_KIND: Record<DocType, "plant" | "project"> = { RS: "plant", PO: "project" };
@@ -31,6 +35,8 @@ export default function RequisitionsPage() {
   const { progress, error } = useRequisitionProgress();
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [editing, setEditing] = useState<Requisition | null>(null);
+  const [voiding, setVoiding] = useState<Requisition | null>(null);
+  const corrections = useCorrections();
   const [formKey, setFormKey] = useState(0);
   const canManage = can("manageRequisitions");
 
@@ -38,7 +44,7 @@ export default function RequisitionsPage() {
 
   async function changeStatus(p: RequisitionProgress, status: DocStatus) {
     const r = p.requisition;
-    const verb = { open: "Reopen", closed: "Close", cancelled: "Cancel" }[status];
+    const verb = { open: "Reopen", closed: "Close", cancelled: "Void" }[status];
     if (!window.confirm(`${verb} ${r.docType}# ${r.docNumber}?`)) return;
     try {
       await setRequisitionStatus(r.id, status);
@@ -92,7 +98,15 @@ export default function RequisitionsPage() {
                   cell: (p) => `${p.requisition.docType}# ${p.requisition.docNumber}`,
                   className: "font-mono whitespace-nowrap",
                 },
-                { header: "Requested for", cell: (p) => unitName(p.requisition.unitCode) },
+                {
+                  header: "Requested for",
+                  cell: (p) => (
+                    <>
+                      <div>{unitName(p.requisition.unitCode)}</div>
+                      {p.requisition.project && <div className="text-xs text-slate-500">{p.requisition.project}</div>}
+                    </>
+                  ),
+                },
                 {
                   header: "Items (issued / requested)",
                   cell: (p) => (
@@ -120,32 +134,35 @@ export default function RequisitionsPage() {
                   header: "Status",
                   cell: (p) => (
                     <div className="flex flex-wrap gap-1">
-                      <Badge tone={STATUS_TONE[p.requisition.status]}>{p.requisition.status}</Badge>
-                      {p.complete && p.requisition.status === "open" && <Badge tone="sky">fully issued</Badge>}
+                      <Badge tone={SERVE_TONE[serveStatus(p)]}>{serveStatus(p)}</Badge>
+                      <CorrectionBadge ids={[p.requisition.id]} corrections={corrections} />
+                      {p.complete && <span className="text-xs text-slate-500">fully served</span>}
                     </div>
                   ),
                 },
                 {
                   header: "",
                   cell: (p) =>
-                    canManage &&
                     p.requisition.status !== "cancelled" && (
                       <div className="flex flex-wrap gap-1">
-                        <Button variant="secondary" disabled={!online} onClick={() => setEditing(p.requisition)}>
-                          Edit
-                        </Button>
-                        {p.requisition.status === "open" ? (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "closed")}>
-                            Close
-                          </Button>
-                        ) : (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "open")}>
-                            Reopen
+                        {canCorrect([p.requisition.id], corrections) && (
+                          <Button variant="secondary" disabled={!online} onClick={() => setEditing(p.requisition)}>
+                            Edit
                           </Button>
                         )}
-                        {p.withdrawals.length === 0 && (
-                          <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "cancelled")}>
-                            Cancel
+                        {canManage &&
+                          (p.requisition.status === "open" ? (
+                            <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "closed")}>
+                              Close
+                            </Button>
+                          ) : (
+                            <Button variant="secondary" disabled={!online} onClick={() => changeStatus(p, "open")}>
+                              Reopen
+                            </Button>
+                          ))}
+                        {p.withdrawals.length === 0 && canCorrect([p.requisition.id], corrections) && (
+                          <Button variant="secondary" disabled={!online} onClick={() => setVoiding(p.requisition)}>
+                            Void
                           </Button>
                         )}
                       </div>
@@ -158,17 +175,40 @@ export default function RequisitionsPage() {
       </div>
       <Dialog
         open={editing !== null}
-        title={`Edit ${editing?.docType ?? ""}# ${editing?.docNumber ?? ""}`}
+        title={`Request edit of ${editing?.docType ?? ""}# ${editing?.docNumber ?? ""}`}
         onClose={() => setEditing(null)}
       >
         {editing && (
           <RequisitionForm
             requisition={editing}
+            request
             existing={(progress ?? []).map((p) => keyOf(p.requisition)).filter((k) => k !== keyOf(editing))}
             onCancel={() => setEditing(null)}
             onSaved={(text) => {
               setEditing(null);
               setMessage({ tone: "success", text });
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={voiding !== null} title="Request void" onClose={() => setVoiding(null)}>
+        {voiding && (
+          <ReasonForm
+            text={`Void ${voiding.docType}# ${voiding.docNumber}?`}
+            action="Send void for approval"
+            hint="The Admin approves. An RS/PO with withdrawals can't be voided: void its withdrawal slips first, or close it."
+            onCancel={() => setVoiding(null)}
+            onConfirm={async (notes) => {
+              const r = voiding;
+              setVoiding(null);
+              const label = `${r.docType}# ${r.docNumber}`;
+              try {
+                await requestDocumentVoid("requisition", r.id, label, notes);
+                setMessage({ tone: "success", text: `Void of ${label} sent to the Admin for approval.` });
+              } catch (err) {
+                setMessage({ tone: "error", text: friendlyError(err) });
+              }
             }}
           />
         )}
@@ -184,11 +224,14 @@ function RequisitionForm({
   existing,
   onSaved,
   onCancel,
+  request = false,
 }: {
   requisition: Requisition | null;
   existing: string[];
   onSaved: (message: string) => void;
   onCancel?: () => void;
+  /** Changes to a saved RS/PO are sent to the Admin for approval. */
+  request?: boolean;
 }) {
   const online = useOnline();
   const masters = useMasters();
@@ -202,10 +245,11 @@ function RequisitionForm({
     dateNeeded: requisition?.dateNeeded ?? "",
     requestedBy: requisition?.requestedBy ?? "",
     approvedBy: requisition?.approvedBy ?? "",
+    project: requisition?.project ?? "",
     notes: requisition?.notes ?? "",
   });
   const blankLine = (): LineForm => ({
-    materialCode: aggregates[0]?.[0] ?? "",
+    materialCode: "",
     description: "",
     quantity: "",
     unit: "cu.m",
@@ -214,13 +258,38 @@ function RequisitionForm({
     requisition?.lines.map((l) => ({ ...l, quantity: numberText(l.quantity) })) ?? [blankLine()],
   );
   const [errors, setErrors] = useState<string[]>([]);
+  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (field: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [field]: value }));
   const setLine = (i: number, field: keyof LineForm, value: string) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [field]: value } : l)));
+  // Code and item description fill each other: type either one.
+  const byName = (text: string) => aggregates.find(([, m]) => m.name.toLowerCase() === text.trim().toLowerCase())?.[0];
+  const byCode = (text: string) => aggregates.find(([code]) => code === text.trim().toUpperCase())?.[0];
+  const setCode = (i: number, value: string) =>
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const code = byCode(value);
+        const name = code ? masters.materials.get(code)?.name : undefined;
+        const keepDescription = l.description && !byName(l.description);
+        return {
+          ...l,
+          materialCode: value.toUpperCase(),
+          description: name && !keepDescription ? name : l.description,
+        };
+      }),
+    );
+  const setDescription = (i: number, value: string) =>
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const code = byName(value);
+        return { ...l, description: value, materialCode: code ?? l.materialCode };
+      }),
+    );
 
-  // Master data may still be loading when the form first renders: fall back to the first choice.
-  const lineMaterial = (code: string) => code || aggregates[0]?.[0] || "";
+  const lineMaterial = (code: string) => byCode(code) ?? "";
   const unitChoices = units.filter(([, u]) => u.kind === UNIT_KIND[form.docType]);
   const unitCode = unitChoices.some(([c]) => c === form.unitCode) ? form.unitCode : (unitChoices[0]?.[0] ?? "");
 
@@ -239,12 +308,26 @@ function RequisitionForm({
       quantity: toNumber(l.quantity),
       unit: l.unit,
     }));
-    if (parsed.some((l) => !l.materialCode)) problems.push("Choose a material on every item.");
+    if (parsed.some((l) => !l.materialCode))
+      problems.push("Every item needs a known code or item description (pick from the list).");
     if (parsed.some((l) => !(l.quantity > 0))) problems.push("Every quantity must be greater than 0.");
+    if (request && !reason.trim()) problems.push("Give the reason for the edit.");
     setErrors(problems);
     if (problems.length > 0) return;
     setSaving(true);
     try {
+      if (request && requisition) {
+        const label = `${requisition.docType}# ${requisition.docNumber}`;
+        await requestDocumentEdit(
+          "requisition",
+          requisition.id,
+          { ...form, unitCode, docNumber, lines: parsed, notes: form.notes.trim() },
+          label,
+          reason.trim(),
+        );
+        onSaved(`Edit of ${label} sent to the Admin for approval.`);
+        return;
+      }
       await saveRequisition({
         id: requisition?.id,
         ...form,
@@ -314,29 +397,60 @@ function RequisitionForm({
           onChange={(e) => set("approvedBy")(e.target.value)}
           maxLength={100}
         />
+        <TextField
+          label="Address / project"
+          value={form.project}
+          onChange={(e) => set("project")(e.target.value)}
+          maxLength={150}
+          hint="Shown on the withdrawal slip"
+          className="sm:col-span-2"
+        />
         <TextField label="Notes" value={form.notes} onChange={(e) => set("notes")(e.target.value)} maxLength={300} />
+        {request && (
+          <TextField
+            label="Reason for the edit"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={300}
+            hint="The Admin approves the change"
+            required
+          />
+        )}
       </div>
       <div className="space-y-2">
         <div className="text-sm font-medium text-slate-700">Items</div>
+        <p className="text-xs text-slate-500">Type the code or the item description; the other fills in.</p>
+        <datalist id="rs-material-codes">
+          {aggregates.map(([code, m]) => (
+            <option key={code} value={code}>
+              {m.name}
+            </option>
+          ))}
+        </datalist>
+        <datalist id="rs-material-names">
+          {aggregates.map(([code, m]) => (
+            <option key={code} value={m.name}>
+              {code}
+            </option>
+          ))}
+        </datalist>
         {lines.map((line, i) => (
           <div key={i} className="flex flex-wrap items-end gap-2">
-            <SelectField
-              label={`Item ${i + 1}`}
-              value={lineMaterial(line.materialCode)}
-              onChange={(e) => setLine(i, "materialCode", e.target.value)}
-              className="min-w-40"
-            >
-              {aggregates.map(([code, m]) => (
-                <option key={code} value={code}>
-                  {m.name}
-                </option>
-              ))}
-            </SelectField>
+            <TextField
+              label={`Item ${i + 1} code`}
+              value={line.materialCode}
+              onChange={(e) => setCode(i, e.target.value)}
+              list="rs-material-codes"
+              autoComplete="off"
+              className="w-36"
+              hint={line.materialCode && !lineMaterial(line.materialCode) ? "Unknown code" : undefined}
+            />
             <TextField
               label="Item description"
               value={line.description}
-              placeholder={masters.materials.get(lineMaterial(line.materialCode))?.name}
-              onChange={(e) => setLine(i, "description", e.target.value)}
+              onChange={(e) => setDescription(i, e.target.value)}
+              list="rs-material-names"
+              autoComplete="off"
               className="min-w-48 flex-1"
               maxLength={100}
             />
@@ -372,7 +486,7 @@ function RequisitionForm({
           </Button>
         )}
         <Button type="submit" disabled={!online || saving}>
-          {saving ? "Saving…" : requisition ? "Save changes" : "Save RS / PO"}
+          {saving ? "Saving…" : request ? "Send edit for approval" : "Save RS / PO"}
         </Button>
       </div>
     </form>

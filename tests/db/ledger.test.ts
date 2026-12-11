@@ -21,6 +21,10 @@ export const ENTRIES: Record<string, Record<string, unknown>> = {
     qdrNumber: "12345",
     plateNumber: "XYZ 999",
     materialCode: "BOULDERS",
+    volumeMethod: "measure",
+    length: 6,
+    width: 2.5,
+    height: 1.2,
     quantity: 18,
   },
   hauling: {
@@ -171,7 +175,10 @@ describe("field entries", () => {
     await refused(record(c, { ...ENTRIES.feed, quantity: 16 }), /doesn't match/);
     await refused(record(c, { ...ENTRIES.production, bucketCapacity: 3, quantity: 30 }), /bucket capacity/);
     await refused(record(c, { ...ENTRIES.blending, buckets: 20 }), /doesn't match/);
-    await refused(record(c, { ...ENTRIES.delivery, quantity: 1e7 }), /too large/);
+    await refused(record(c, { ...ENTRIES.delivery, length: 1e7 }), /too large/);
+    await refused(record(c, { ...ENTRIES.delivery, quantity: 99 }), /doesn't match|must match/);
+    const { volumeMethod: _m, length: _l, width: _w, height: _h, ...typedOnly } = ENTRIES.delivery;
+    await refused(record(c, { ...typedOnly, quantity: 99999 }), /LxWxH or weighbridge/);
   });
 
   it("still accepts an entry whose truck was deactivated after it was typed offline", async () => {

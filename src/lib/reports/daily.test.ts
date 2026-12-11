@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { DatedEntry } from "../inventory/balances";
-import { addDays, dailyProduction, dailyRaw, datesBetween, pivot, stockLevel } from "./daily";
+import {
+  addDays,
+  dailyProduction,
+  dailyRaw,
+  datesBetween,
+  periodTotals,
+  pivot,
+  productionByDay,
+  stockLevel,
+} from "./daily";
 
 const e = (id: string, entry: Record<string, unknown>): DatedEntry => ({
   id,
@@ -58,5 +67,56 @@ describe("daily reports", () => {
     expect(stockLevel(20, 50, 20)).toBe("critical");
     expect(stockLevel(-1, 50, 20)).toBe("negative");
     expect(stockLevel(0, 0, 0)).toBe("ok");
+  });
+});
+
+describe("productionByDay", () => {
+  it("% of each aggregate = output ÷ (boulders hauled − waste)", () => {
+    const day: DatedEntry[] = [
+      e("f1", { type: "feed", date: "2026-12-05", materialCode: "BOULDERS", quantity: 100 }),
+      e("w1", { type: "waste", date: "2026-12-05", materialCode: "FINES", quantity: 15 }),
+      e("w2", { type: "production", date: "2026-12-05", materialCode: "FINES", quantity: 5 }),
+      e("p1", { type: "production", date: "2026-12-05", materialCode: "G1", quantity: 48 }),
+      e("p2", { type: "production", date: "2026-12-05", materialCode: "S1", quantity: 24 }),
+      e("p3", { type: "production", date: "2026-12-06", materialCode: "G1", quantity: 10 }),
+    ];
+    const { codes, days, total } = productionByDay(
+      dailyProduction(day, "2026-12-01", "2026-12-31"),
+      dailyRaw(day, "2026-12-01", "2026-12-31"),
+      (c) => c === "FINES",
+    );
+    expect(codes).toEqual(["G1", "S1"]);
+    expect(days[0]).toMatchObject({
+      date: "2026-12-05",
+      hauled: 100,
+      waste: 20,
+      net: 80,
+      outputs: [48, 24],
+      percents: [60, 30],
+      totalOutput: 72,
+      totalPercent: 90,
+    });
+    // Nothing hauled that day: no percentage.
+    expect(days[1].percents).toEqual([null, null]);
+    expect(total).toMatchObject({ hauled: 100, waste: 20, outputs: [58, 24], percents: [72.5, 30] });
+  });
+});
+
+describe("periodTotals", () => {
+  it("adds up hauled, aggregate output and withdrawals, leaving out waste and reversed entries", () => {
+    const list: DatedEntry[] = [
+      e("a", { type: "feed", date: "2026-11-03", materialCode: "BOULDERS", quantity: 50 }),
+      e("b", { type: "production", date: "2026-11-03", materialCode: "G1", quantity: 30 }),
+      e("c", { type: "production", date: "2026-11-03", materialCode: "FINES", quantity: 5 }),
+      e("d", { type: "issuance", date: "2026-11-04", materialCode: "G1", quantity: 12 }),
+      e("x", { type: "issuance", date: "2026-11-05", materialCode: "G1", quantity: 99 }),
+      e("r", { type: "reversal", date: "2026-11-06", reversedEntryId: "x", lines: [] }),
+      e("z", { type: "feed", date: "2026-12-01", materialCode: "BOULDERS", quantity: 7 }),
+    ];
+    expect(periodTotals(list, "2026-11-01", "2026-11-30", (c) => c === "FINES")).toEqual({
+      hauled: 50,
+      output: 30,
+      withdrawn: 12,
+    });
   });
 });

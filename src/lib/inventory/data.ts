@@ -118,14 +118,19 @@ export function usePeriods() {
 }
 
 /**
- * Balances at the end of the month before `month`: the previous month's closing
- * snapshot when it is closed, otherwise computed from the ledger.
+ * Balances at the end of the month before `month`: the latest closing snapshot before the
+ * month plus the entries after it (nothing can be dated on or before a closed month), or
+ * the whole ledger when no month before it is closed.
  */
 export async function balancesBefore(month: Month, periods: PeriodDoc[]): Promise<Balances> {
-  const previous = periods.find((p) => p.month === addMonths(month, -1));
-  if (previous?.status === "closed") return previous.balances;
-  const before = await loadEntriesBetween(null, monthEnd(addMonths(month, -1)));
-  return applyEntries({}, before);
+  const previousMonth = addMonths(month, -1);
+  const snapshot = periods
+    .filter((p) => p.status === "closed" && p.month <= previousMonth)
+    .reduce<PeriodDoc | null>((latest, p) => (latest && latest.month > p.month ? latest : p), null);
+  if (snapshot?.month === previousMonth) return snapshot.balances;
+  const from = snapshot ? monthStart(addMonths(snapshot.month, 1)) : null;
+  const before = await loadEntriesBetween(from, monthEnd(previousMonth));
+  return applyEntries(snapshot ? { ...snapshot.balances } : {}, before);
 }
 
 export async function closePeriod(_actor: AuditActor, month: Month, balances: Balances, entryCount: number) {
@@ -152,10 +157,13 @@ export const ADJUSTMENT_REASONS = [
 
 export type RequestStatus = "pending" | "approved" | "rejected" | "cancelled";
 
+export type RequestKind = "adjustment" | "reversal" | "void" | "edit" | "document-void" | "document-edit";
+export type DocumentKind = "purchaseOrder" | "requisition";
+
 export interface AdjustmentRequest {
   id: string;
-  kind: "adjustment" | "reversal";
-  mode: "change" | "count" | "reversal";
+  kind: RequestKind;
+  mode: "change" | "count" | "reversal" | "void" | "edit";
   materialCode: string;
   quantity: number;
   countedQuantity: number | null;
@@ -175,6 +183,14 @@ export interface AdjustmentRequest {
   decidedAt: string | null;
   decisionNote: string;
   ledgerEntryId: string | null;
+  /** Entries a void/edit replaces (older reversal requests use entryId only). */
+  entryIds: string[];
+  /** Corrected entries (edit) or the changed document (document-edit). */
+  payload: unknown;
+  docKind: DocumentKind | null;
+  docId: string | null;
+  /** ADJ-000001 series number of a stock adjustment. */
+  number: string | null;
 }
 
 async function loadRequests(): Promise<AdjustmentRequest[]> {
@@ -193,6 +209,7 @@ async function loadRequests(): Promise<AdjustmentRequest[]> {
       quantity: Number(r.quantity),
       countedQuantity: r.countedQuantity === null ? null : Number(r.countedQuantity),
       bookQuantity: r.bookQuantity === null ? null : Number(r.bookQuantity),
+      entryIds: r.entryIds?.length ? r.entryIds : r.entryId ? [r.entryId] : [],
     };
   });
 }
@@ -238,7 +255,7 @@ export async function decideRequest(
   note: string,
 ) {
   await rpc("decide_adjustment_request", { p_id: request.id, p_decision: decision, p_note: note });
-  await notifyChanged("adjustment_requests", "ledger");
+  await notifyChanged("adjustment_requests", "ledger", "purchase_orders", "requisitions");
 }
 
 export async function withdrawRequest(_actor: AuditActor, request: AdjustmentRequest) {

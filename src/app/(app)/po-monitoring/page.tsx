@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { DataTable } from "@/components/DataTable";
 import { ExportButton } from "@/components/ExportButton";
-import { Alert, Badge, Button, Card, PageHeader, SelectField, Spinner } from "@/components/ui";
+import { Alert, Badge, Button, Card, PageHeader, SelectField, Spinner, TextField } from "@/components/ui";
 import { todayInManila, useMasters } from "@/lib/ledger/data";
 import { formatQty } from "@/lib/master/form";
 import { STATUS_TONE, usePoProgress, type PoLineProgress, type PoProgress } from "@/lib/receiving/data";
@@ -35,15 +35,18 @@ export default function PoMonitoringPage() {
   const [supplier, setSupplier] = useState("");
   const [material, setMaterial] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const term = search.trim().toUpperCase();
 
   const rows = useMemo<Row[]>(
     () =>
       (progress ?? [])
-        .filter((p) => (status === "open" ? p.order.status === "open" : true))
+        // A PO# search looks through every PO, open or not.
+        .filter((p) => (term ? p.order.poNumber.includes(term) : status === "open" ? p.order.status === "open" : true))
         .filter((p) => !supplier || p.order.supplierCode === supplier)
         .flatMap((po) => po.lines.map((line) => ({ po, line })))
         .filter((r) => !material || r.line.materialCode === material),
-    [progress, status, supplier, material],
+    [progress, status, supplier, material, term],
   );
 
   const totals = useMemo(() => {
@@ -69,45 +72,54 @@ export default function PoMonitoringPage() {
   return (
     <>
       <PageHeader
+        printable
         title="Purchase order monitoring"
         description="Ordered vs delivered vs balance (cu.m) per purchase order. Each supplier DR received is taken off the PO."
         actions={
-          <ExportButton
-            disabled={!progress}
-            fileName={`PO monitoring ${todayInManila()}.xlsx`}
-            sheet={() => ({
-              name: "PO monitoring",
-              title: "Purchase order monitoring",
-              subtitle: [`As of ${todayInManila()}`, status === "open" ? "Open POs" : "All POs"],
-              columns: [
-                { header: "PO date", width: 12 },
-                { header: "PO#", width: 16 },
-                { header: "Supplier", width: 28 },
-                { header: "Material", width: 20 },
-                { header: "Ordered (cu.m)", width: 15 },
-                { header: "Delivered (cu.m)", width: 16 },
-                { header: "Balance (cu.m)", width: 15 },
-                { header: "%", width: 8 },
-                { header: "Status", width: 10 },
-              ],
-              rows: rows.map(({ po, line }) => [
-                po.order.date,
-                po.order.poNumber,
-                supplierName(po.order.supplierCode),
-                materialName(line.materialCode),
-                line.quantity,
-                line.delivered,
-                line.balance,
-                line.percent,
-                po.order.status,
-              ]),
-            })}
-          />
+          <div className="flex flex-wrap gap-2">
+            <ExportButton
+              disabled={!progress}
+              fileName={`PO monitoring ${todayInManila()}.xlsx`}
+              sheet={() => ({
+                name: "PO monitoring",
+                title: "Purchase order monitoring",
+                subtitle: [`As of ${todayInManila()}`, status === "open" ? "Open POs" : "All POs"],
+                columns: [
+                  { header: "PO date", width: 12 },
+                  { header: "PO#", width: 16 },
+                  { header: "Supplier", width: 28 },
+                  { header: "Material", width: 20 },
+                  { header: "Ordered (cu.m)", width: 15 },
+                  { header: "Delivered (cu.m)", width: 16 },
+                  { header: "Balance (cu.m)", width: 15 },
+                  { header: "%", width: 8 },
+                  { header: "Status", width: 10 },
+                ],
+                rows: rows.map(({ po, line }) => [
+                  po.order.date,
+                  po.order.poNumber,
+                  supplierName(po.order.supplierCode),
+                  materialName(line.materialCode),
+                  line.quantity,
+                  line.delivered,
+                  line.balance,
+                  line.percent,
+                  po.order.status,
+                ]),
+              })}
+            />
+          </div>
         }
       />
       <div className="space-y-6">
         {error && <Alert tone="error">{error}</Alert>}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 print:hidden">
+          <TextField
+            label="Find PO#"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="e.g. PO-1001"
+          />
           <SelectField label="POs" value={status} onChange={(e) => setStatus(e.target.value as "open" | "all")}>
             <option value="open">Open only</option>
             <option value="all">All (open, closed, cancelled)</option>

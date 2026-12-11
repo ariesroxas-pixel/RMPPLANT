@@ -33,6 +33,8 @@ export interface Requisition extends RequisitionRef {
   dateNeeded: string | null;
   requestedBy: string;
   approvedBy: string;
+  /** Address / project, shown on the withdrawal slip. */
+  project: string;
   lines: RequisitionLine[];
   status: DocStatus;
   notes: string;
@@ -51,7 +53,11 @@ async function loadRequisitions(): Promise<Requisition[]> {
   );
   return rows.map((row) => {
     const r = camelRow<Requisition>(row);
-    return { ...r, lines: (r.lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity) })) };
+    return {
+      ...r,
+      project: r.project ?? "",
+      lines: (r.lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity) })),
+    };
   });
 }
 
@@ -70,6 +76,7 @@ export interface NewRequisition {
   dateNeeded: string;
   requestedBy: string;
   approvedBy: string;
+  project: string;
   lines: RequisitionLine[];
   notes: string;
 }
@@ -177,3 +184,22 @@ export function useRequisitionProgress(enabled = true) {
   );
   return { progress, requisitions, withdrawals, error: error ?? withdrawalsError };
 }
+
+export type ServeStatus = "open" | "in progress" | "closed" | "void";
+
+/**
+ * Where an RS/PO stands: open (nothing withdrawn yet), in progress (some withdrawn), closed
+ * (fully served, or closed by a lead) or void.
+ */
+export function serveStatus(p: RequisitionProgress): ServeStatus {
+  if (p.requisition.status === "cancelled") return "void";
+  if (p.requisition.status === "closed" || p.complete) return "closed";
+  return p.lines.some((l) => l.issued > 0) ? "in progress" : "open";
+}
+
+export const SERVE_TONE: Record<ServeStatus, "green" | "sky" | "slate" | "red"> = {
+  open: "green",
+  "in progress": "sky",
+  closed: "slate",
+  void: "red",
+};

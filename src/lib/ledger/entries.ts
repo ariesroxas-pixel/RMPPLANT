@@ -65,6 +65,139 @@ export function entryDate(today: string) {
   return isoDate.refine((value) => value <= today, "The date can't be in the future.");
 }
 
+// ---------- volume: LxWxH or weighbridge ----------
+
+export const VOLUME_METHODS = ["measure", "weighbridge"] as const;
+export type VolumeMethod = (typeof VOLUME_METHODS)[number];
+export const VOLUME_METHOD_LABELS: Record<VolumeMethod, string> = {
+  measure: "L × W × H (truck body)",
+  weighbridge: "Weighbridge",
+};
+
+const measure3 = (label: string, max: number) =>
+  z
+    .number({ error: `${label} must be a number.` })
+    .positive(`${label} must be greater than 0.`)
+    .lt(max, `${label} looks too large.`)
+    .nullable()
+    .default(null);
+
+/** The fields every LxWxH / weighbridge form shares. */
+const volumeFields = {
+  volumeMethod: z.enum(VOLUME_METHODS, { error: "Choose how the volume was measured: LxWxH or weighbridge." }),
+  length: measure3("Length (m)", 30),
+  width: measure3("Width (m)", 10),
+  height: measure3("Height (m)", 10),
+  emptyWeight: measure3("Weight of empty truck (t)", 200),
+  loadedWeight: measure3("Weight with load (t)", 200),
+};
+
+function checkVolume(
+  v: {
+    volumeMethod: VolumeMethod;
+    length: number | null;
+    width: number | null;
+    height: number | null;
+    emptyWeight: number | null;
+    loadedWeight: number | null;
+  },
+  ctx: z.RefinementCtx,
+) {
+  const need = (value: number | null, label: string) => {
+    if (value === null) ctx.addIssue({ code: "custom", message: `${label} is required.` });
+  };
+  if (v.volumeMethod === "measure") {
+    need(v.length, "Length (m)");
+    need(v.width, "Width (m)");
+    need(v.height, "Height (m)");
+  } else {
+    need(v.emptyWeight, "Weight of empty truck (t)");
+    need(v.loadedWeight, "Weight with load (t)");
+    if (v.emptyWeight !== null && v.loadedWeight !== null && !(v.loadedWeight > v.emptyWeight))
+      ctx.addIssue({ code: "custom", message: "The loaded weight must be more than the empty truck." });
+  }
+}
+
+export interface MeasuredVolume {
+  volumeMethod: VolumeMethod;
+  length?: number;
+  width?: number;
+  height?: number;
+  emptyWeight?: number;
+  loadedWeight?: number;
+  /** Loaded weight − empty truck (t). */
+  netWeight?: number;
+  /** The material's unit weight (t per cu.m) the net weight was divided by. */
+  unitWeight?: number;
+}
+
+/**
+ * cu.m from L × W × H, or from the weighbridge: (loaded − empty) ÷ unit weight.
+ * Returns null while the numbers are incomplete (for the live preview).
+ */
+export function volumeOf(
+  v: {
+    volumeMethod: VolumeMethod;
+    length: number | null;
+    width: number | null;
+    height: number | null;
+    emptyWeight: number | null;
+    loadedWeight: number | null;
+  },
+  m: Material | undefined,
+): { quantity: number; fields: MeasuredVolume } | null {
+  if (v.volumeMethod === "measure") {
+    if (!(v.length! > 0 && v.width! > 0 && v.height! > 0)) return null;
+    return {
+      quantity: roundQty(v.length! * v.width! * v.height!),
+      fields: { volumeMethod: "measure", length: v.length!, width: v.width!, height: v.height! },
+    };
+  }
+  if (v.emptyWeight === null || v.loadedWeight === null) return null;
+  const netWeight = roundQty(v.loadedWeight - v.emptyWeight);
+  if (!(netWeight > 0) || !m?.unitWeight) return null;
+  return {
+    quantity: tonsToCubicMeters(netWeight, m.unitWeight),
+    fields: {
+      volumeMethod: "weighbridge",
+      emptyWeight: v.emptyWeight,
+      loadedWeight: v.loadedWeight,
+      netWeight,
+      unitWeight: m.unitWeight,
+    },
+  };
+}
+
+/** "6 × 2.5 × 1.2 m" or "WB 38.8 − 10 = 28.8 t"; "" for entries typed in cu.m. */
+export function describeVolume(e: {
+  volumeMethod?: VolumeMethod;
+  length?: number | null;
+  width?: number | null;
+  height?: number | null;
+  emptyWeight?: number;
+  loadedWeight?: number;
+  netWeight?: number;
+}): string {
+  if (e.volumeMethod === "measure") return `${e.length} × ${e.width} × ${e.height} m`;
+  if (e.volumeMethod === "weighbridge") return `WB ${e.loadedWeight} − ${e.emptyWeight} = ${e.netWeight} t`;
+  return "";
+}
+
+/** Qty / Vol of a withdrawal slip as measured: LxWxH, weighbridge, or (older slips) tonnes / buckets. */
+export function slipMeasure(w: IssuanceEntry): string {
+  if (w.volumeMethod) return describeVolume(w);
+  if (w.method === "buckets") return `${w.buckets} buckets`;
+  return w.tons !== undefined ? `${w.tons} t` : "—";
+}
+
+function requireVolume(input: Parameters<typeof volumeOf>[0], m: Material) {
+  if (input.volumeMethod === "weighbridge" && !m.unitWeight)
+    throw new EntryError(`${m.name} has no unit weight, so the weighbridge can't be used. Use L × W × H.`);
+  const v = volumeOf(input, m);
+  if (!v || !(v.quantity > 0)) throw new EntryError("The volume works out to 0 cu.m. Check the numbers.");
+  return v;
+}
+
 // ---------- form inputs ----------
 
 /** PO, RS and project PO numbers as typed: trimmed, upper-case, single spaces. */
@@ -73,16 +206,18 @@ export function normalizeDocNumber(value: string): string {
 }
 
 export function deliveryInput(today: string) {
-  return z.object({
-    date: entryDate(today),
-    poNumber: required("PO#", 40).transform(normalizeDocNumber),
-    supplierCode: required("Supplier"),
-    qdrNumber: qdr,
-    plateNumber: required("Plate number", 20).transform((p) => p.toUpperCase().replace(/\s+/g, " ")),
-    materialCode: required("Material"),
-    quantity: positive("Quantity (cu.m)"),
-    remarks: text(200),
-  });
+  return z
+    .object({
+      date: entryDate(today),
+      poNumber: required("PO#", 40).transform(normalizeDocNumber),
+      supplierCode: required("Supplier"),
+      qdrNumber: qdr,
+      plateNumber: required("Plate number", 20).transform((p) => p.toUpperCase().replace(/\s+/g, " ")),
+      materialCode: required("Material"),
+      ...volumeFields,
+      remarks: text(200),
+    })
+    .superRefine(checkVolume);
 }
 export type DeliveryInput = z.infer<ReturnType<typeof deliveryInput>>;
 
@@ -155,19 +290,60 @@ export function slotLabel(key: string): string {
 export function normalizeFormNumber(value: string): string {
   return value.trim().toUpperCase().replace(/\s+/g, " ");
 }
-const formNumber = (label: string) => required(label, 30).transform(normalizeFormNumber);
+/** LBB#, LBA# and WS No. are given by the server (PREFIX-000001); blank means "automatic". */
+const formNumber = () => text(30).transform(normalizeFormNumber);
 
-const hourBuckets = z
-  .number({ error: "Buckets per hour must be a number." })
-  .min(0, "Buckets per hour can't be negative.")
-  .max(1000, "Buckets per hour looks too large.");
+/** How the encoder measured a quantity; it's converted to cu.m with the material's factor. */
+export const MEASURES = ["buckets", "tonnes"] as const;
+export type Measure = (typeof MEASURES)[number];
+export const MEASURE_LABELS: Record<Measure, string> = {
+  buckets: "Loader bucket",
+  tonnes: "Mobile Automation (tonnes)",
+};
+const measure = z.enum(MEASURES, { error: "Choose loader buckets or tonnes." });
 
-/** One hour row of a loader bucket form. */
+const hourValue = z
+  .number({ error: "The quantity per hour must be a number." })
+  .min(0, "The quantity per hour can't be negative.")
+  .max(1000, "The quantity per hour looks too large.");
+
+/** One hour row of a loader bucket form: buckets, or tonnes when the form was encoded in tonnes. */
 export interface HourCount {
   slot: string;
-  buckets: number;
+  buckets?: number;
+  tons?: number;
   /** Issues during loading (boulders) or remarks (aggregates) for that hour. */
   note: string;
+}
+
+/** Conversion factors are optional per material: a material can be encoded only in what it has. */
+export function canMeasure(m: Material, how: Measure): boolean {
+  return how === "buckets" ? m.bucketCapacity !== null : m.unitWeight !== null;
+}
+
+export function bucketCapacityOf(m: Material): number {
+  if (m.bucketCapacity === null) {
+    throw new EntryError(
+      `${m.name} has no bucket capacity. Encode it in tonnes, or ask the Admin to set it in Materials.`,
+    );
+  }
+  return m.bucketCapacity;
+}
+
+export function unitWeightOf(m: Material): number {
+  if (m.unitWeight === null) {
+    throw new EntryError(
+      `${m.name} has no unit weight. Encode it in buckets, or ask the Admin to set it in Materials.`,
+    );
+  }
+  return m.unitWeight;
+}
+
+/** cu.m for an amount in buckets (× bucket capacity) or tonnes (÷ unit weight). */
+export function toCubicMeters(amount: number, how: Measure, m: Material): number {
+  return how === "buckets"
+    ? bucketsToCubicMeters(amount, bucketCapacityOf(m))
+    : tonsToCubicMeters(amount, unitWeightOf(m));
 }
 
 function checkHours<T extends { slot: string }>(rows: T[], ctx: z.RefinementCtx) {
@@ -182,18 +358,19 @@ function checkHours<T extends { slot: string }>(rows: T[], ctx: z.RefinementCtx)
 export function boulderFormInput(today: string) {
   return z
     .object({
-      formNumber: formNumber("LBB#"),
+      formNumber: formNumber(),
       date: entryDate(today),
       operatorCode: required("Operator"),
       equipment: text(30),
       materialCode: required("Material"),
+      measure,
       hours: z
-        .array(z.object({ slot: slotKey, buckets: hourBuckets, note: text(200) }))
+        .array(z.object({ slot: slotKey, value: hourValue, note: text(200) }))
         .max(24)
         .superRefine(checkHours),
       remarks: text(200),
     })
-    .refine((v) => v.hours.some((h) => h.buckets > 0), "Enter the number of buckets for at least one hour.");
+    .refine((v) => v.hours.some((h) => h.value > 0), "Enter the quantity for at least one hour.");
 }
 export type BoulderFormInput = z.infer<ReturnType<typeof boulderFormInput>>;
 
@@ -201,15 +378,16 @@ export type BoulderFormInput = z.infer<ReturnType<typeof boulderFormInput>>;
 export function aggregateFormInput(today: string) {
   return z
     .object({
-      formNumber: formNumber("LBA#"),
+      formNumber: formNumber(),
       date: entryDate(today),
       operatorCode: required("Operator"),
       equipment: text(30),
+      measure,
       hours: z
         .array(
           z.object({
             slot: slotKey,
-            counts: z.record(z.string(), hourBuckets),
+            counts: z.record(z.string(), hourValue),
             note: text(200),
           }),
         )
@@ -219,39 +397,28 @@ export function aggregateFormInput(today: string) {
     })
     .refine(
       (v) => v.hours.some((h) => Object.values(h.counts).some((n) => n > 0)),
-      "Enter the number of buckets for at least one hour.",
+      "Enter the quantity for at least one hour.",
     );
 }
 export type AggregateFormInput = z.infer<ReturnType<typeof aggregateFormInput>>;
 
-const optionalLength = (label: string) =>
-  z
-    .number({ error: `${label} must be a number.` })
-    .positive(`${label} must be greater than 0.`)
-    .max(100, `${label} looks too large.`)
-    .nullable();
-
-/** F-IM-2.1b Withdrawal Slip (Aggregates): always against an RS/PO; weighed in tonnes. */
+/** F-IM-2.1b Withdrawal Slip (Aggregates): always against an RS/PO; Qty/Vol by L × W × H or weighbridge. */
 export function withdrawalSlipInput(today: string) {
-  return z.object({
-    slipNumber: formNumber("WS No."),
-    date: entryDate(today),
-    addressProject: text(150),
-    driver: text(100),
-    helper: text(100),
-    plateNumber: text(20).transform((p) => p.toUpperCase().replace(/\s+/g, " ")),
-    tons: z
-      .number({ error: "Tonnes must be a number." })
-      .positive("Tonnes must be greater than 0.")
-      .max(100_000, "Tonnes looks too large."),
-    length: optionalLength("Length"),
-    width: optionalLength("Width"),
-    height: optionalLength("Height"),
-    checkedBy: text(100),
-    approvedBy: text(100),
-    receivedBy: text(100),
-    remarks: text(200),
-  });
+  return z
+    .object({
+      slipNumber: formNumber(),
+      date: entryDate(today),
+      addressProject: text(150),
+      driver: text(100),
+      helper: text(100),
+      plateNumber: text(20).transform((p) => p.toUpperCase().replace(/\s+/g, " ")),
+      ...volumeFields,
+      checkedBy: text(100),
+      approvedBy: text(100),
+      receivedBy: text(100),
+      remarks: text(200),
+    })
+    .superRefine(checkVolume);
 }
 export type WithdrawalSlipInput = z.infer<ReturnType<typeof withdrawalSlipInput>>;
 
@@ -326,6 +493,15 @@ export interface DeliveryEntry extends Base {
   plateNumber: string;
   materialCode: string;
   quantity: number;
+  /** How the cu.m was measured (older entries typed the cu.m directly). */
+  volumeMethod?: VolumeMethod;
+  length?: number;
+  width?: number;
+  height?: number;
+  emptyWeight?: number;
+  loadedWeight?: number;
+  netWeight?: number;
+  unitWeight?: number;
 }
 
 export interface HaulingEntry extends Base {
@@ -349,19 +525,22 @@ export interface HaulingEntry extends Base {
 
 export interface LoaderEntry extends Base {
   type: "feed" | "production";
-  /** How the volume was measured: loader buckets (default) or Mobile Automation tonnes. */
-  method?: "buckets" | "tonnes";
+  /** How the volume was measured: loader buckets (default) or tonnes. */
+  method?: Measure;
   operatorCode: string;
   equipment: string;
   materialCode: string;
   buckets: number | null;
   bucketCapacity: number | null;
   tons?: number;
-  unitWeight: number;
+  /** The material's unit weight when it has one (required for tonnes). */
+  unitWeight: number | null;
   quantity: number;
   /** LBB# / LBA# of the coded loader bucket form (older entries have none). */
   formNumber?: string;
-  /** Buckets per hour as written on the form. */
+  /** Ties the entries of one LBA form together so they share the automatic LBA#. */
+  formGroup?: string;
+  /** Buckets (or tonnes) per hour as written on the form. */
   hours?: HourCount[];
 }
 
@@ -386,8 +565,17 @@ export interface IssuanceEntry extends Base {
   /** Body# / Plate#. */
   plateNumber: string;
   receivedBy: string;
-  /** Weight on the slip (tonnes); converted to cu.m with the unit weight. Older entries have none. */
+  /** How Qty/Vol on the slip was measured: L × W × H or weighbridge (older slips: tonnes or buckets). */
+  volumeMethod?: VolumeMethod;
+  emptyWeight?: number;
+  loadedWeight?: number;
+  netWeight?: number;
+  /** Older slips; a weighbridge slip is "tonnes" with tons = net weight. */
+  method?: Measure;
+  /** Qty/Vol in tonnes (÷ unit weight) or loader buckets (× bucket capacity). */
   tons?: number;
+  buckets?: number;
+  bucketCapacity?: number;
   addressProject?: string;
   driver?: string;
   helper?: string;
@@ -443,6 +631,8 @@ export interface AdjustmentEntry {
   reason: string;
   requestId: string;
   note: string;
+  /** ADJ-000001, given by the server. */
+  adjustmentNumber?: string;
 }
 
 /** Cancels an earlier entry by applying its stock effect in reverse. */
@@ -468,8 +658,20 @@ function material(materials: Map<string, Material>, code: string, allowed: Mater
 }
 
 export function buildDelivery(input: DeliveryInput, materials: Map<string, Material>): DeliveryEntry {
-  material(materials, input.materialCode, ["raw"], "deliveries");
-  return { type: "delivery", ...input };
+  const m = material(materials, input.materialCode, ["raw"], "deliveries");
+  const { quantity, fields } = requireVolume(input, m);
+  return {
+    type: "delivery",
+    date: input.date,
+    poNumber: input.poNumber,
+    supplierCode: input.supplierCode,
+    qdrNumber: input.qdrNumber,
+    plateNumber: input.plateNumber,
+    materialCode: m.code,
+    ...fields,
+    quantity,
+    remarks: input.remarks,
+  };
 }
 
 export function buildHauling(
@@ -480,9 +682,10 @@ export function buildHauling(
   const m = material(materials, input.materialCode, ["product", "byproduct", "blended"], "hauling");
   const truck = trucks.get(input.truckId);
   if (!truck || !truck.active) throw new EntryError("Choose an active truck.");
+  const unitWeight = unitWeightOf(m);
   const haul = haulQuantity({
     truckBodyVolume: truck.bodyVolume,
-    unitWeight: m.unitWeight,
+    unitWeight,
     weighbridgeTons: input.weighbridgeTons,
   });
   return {
@@ -496,7 +699,7 @@ export function buildHauling(
     plateNumber: truck.plateNumber,
     materialCode: m.code,
     truckVolume: truck.bodyVolume,
-    unitWeight: m.unitWeight,
+    unitWeight,
     weighbridgeTons: input.weighbridgeTons,
     basis: haul.basis,
     variance: haul.variance,
@@ -523,9 +726,9 @@ export function buildLoaderEntry(
     equipment: input.equipment,
     materialCode: m.code,
     buckets: input.buckets,
-    bucketCapacity: m.bucketCapacity,
+    bucketCapacity: bucketCapacityOf(m),
     unitWeight: m.unitWeight,
-    quantity: bucketsToCubicMeters(input.buckets, m.bucketCapacity),
+    quantity: bucketsToCubicMeters(input.buckets, bucketCapacityOf(m)),
     remarks: input.remarks,
   };
 }
@@ -543,66 +746,94 @@ export function buildTonnesProduction(input: TonnesInput, materials: Map<string,
     buckets: null,
     bucketCapacity: null,
     tons: input.tons,
-    unitWeight: m.unitWeight,
-    quantity: tonsToCubicMeters(input.tons, m.unitWeight),
+    unitWeight: unitWeightOf(m),
+    quantity: tonsToCubicMeters(input.tons, unitWeightOf(m)),
     remarks: input.remarks,
   };
 }
 
-/** F-PR-3.3 → one crusher-feed entry: total buckets of the day, with the hourly counts kept. */
+/** The measured part of a loader entry: buckets × bucket capacity, or tonnes ÷ unit weight. */
+function measured(m: Material, how: Measure, amount: number) {
+  if (how === "buckets") {
+    const bucketCapacity = bucketCapacityOf(m);
+    return {
+      method: how,
+      buckets: amount,
+      bucketCapacity,
+      unitWeight: m.unitWeight,
+      quantity: bucketsToCubicMeters(amount, bucketCapacity),
+    };
+  }
+  const unitWeight = unitWeightOf(m);
+  return {
+    method: how,
+    buckets: null,
+    bucketCapacity: null,
+    tons: amount,
+    unitWeight,
+    quantity: tonsToCubicMeters(amount, unitWeight),
+  };
+}
+
+function newFormGroup(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** F-PR-3.3 → one crusher-feed entry: the day's total, with the hourly counts kept. */
 export function buildBoulderForm(input: BoulderFormInput, materials: Map<string, Material>): LoaderEntry {
   const m = material(materials, input.materialCode, ["raw"], "crusher feed");
-  const hours = keptHours(input.hours.map((h) => ({ slot: h.slot, buckets: h.buckets, note: h.note })));
-  const buckets = roundQty(hours.reduce((sum, h) => sum + h.buckets, 0));
+  const { hours, total } = keptHours(input.hours, input.measure);
   return {
     type: "feed",
-    method: "buckets",
     formNumber: input.formNumber,
     date: input.date,
     operatorCode: input.operatorCode,
     equipment: input.equipment,
     materialCode: m.code,
-    buckets,
-    bucketCapacity: m.bucketCapacity,
-    unitWeight: m.unitWeight,
-    quantity: bucketsToCubicMeters(buckets, m.bucketCapacity),
+    ...measured(m, input.measure, total),
     hours,
     remarks: input.remarks,
   };
 }
 
-/** F-PR-3.4 → one production entry per material that has buckets, all under the same LBA#. */
-export function buildAggregateForm(input: AggregateFormInput, materials: Map<string, Material>): LoaderEntry[] {
+/** F-PR-3.4 → one production entry per material that has a quantity, all under the same LBA#. */
+export function buildAggregateForm(
+  input: AggregateFormInput,
+  materials: Map<string, Material>,
+  formGroup: string = newFormGroup(),
+): LoaderEntry[] {
   const codes = [...new Set(input.hours.flatMap((h) => Object.keys(h.counts)))];
   const entries: LoaderEntry[] = [];
   for (const code of codes) {
-    const hours = keptHours(input.hours.map((h) => ({ slot: h.slot, buckets: h.counts[code] ?? 0, note: h.note })));
-    const buckets = roundQty(hours.reduce((sum, h) => sum + h.buckets, 0));
-    if (!(buckets > 0)) continue;
+    const rows = input.hours.map((h) => ({ slot: h.slot, value: h.counts[code] ?? 0, note: h.note }));
+    const { hours, total } = keptHours(rows, input.measure);
+    if (!(total > 0)) continue;
     const m = material(materials, code, ["product", "byproduct"], "production");
     entries.push({
       type: "production",
-      method: "buckets",
       formNumber: input.formNumber,
+      ...(input.formNumber ? {} : { formGroup }),
       date: input.date,
       operatorCode: input.operatorCode,
       equipment: input.equipment,
       materialCode: m.code,
-      buckets,
-      bucketCapacity: m.bucketCapacity,
-      unitWeight: m.unitWeight,
-      quantity: bucketsToCubicMeters(buckets, m.bucketCapacity),
+      ...measured(m, input.measure, total),
       hours,
       remarks: input.remarks,
     });
   }
-  if (entries.length === 0) throw new EntryError("Enter the number of buckets for at least one hour.");
+  if (entries.length === 0) throw new EntryError("Enter the quantity for at least one hour.");
   return entries;
 }
 
-/** Hours worth keeping: those with buckets or a note, in form order. */
-function keptHours(hours: HourCount[]): HourCount[] {
-  return hours.filter((h) => h.buckets > 0 || h.note).map((h) => ({ ...h, buckets: roundQty(h.buckets) }));
+/** Hours worth keeping (with a quantity or a note), in form order, and their total. */
+function keptHours(rows: { slot: string; value: number; note: string }[], how: Measure) {
+  const key = how === "buckets" ? "buckets" : "tons";
+  const hours: HourCount[] = rows
+    .filter((h) => h.value > 0 || h.note)
+    .map((h) => ({ slot: h.slot, [key]: roundQty(h.value), note: h.note }));
+  const total = roundQty(hours.reduce((sum, h) => sum + (h[key] ?? 0), 0));
+  return { hours, total };
 }
 
 /** The parts of an RS/PO a withdrawal needs. */
@@ -644,8 +875,8 @@ export function buildIssuance(
     materialCode: line.materialCode,
     unit: line.unit,
     issuedQty: input.issuedQty,
-    ...(line.unit === "ton" ? { unitWeight: m.unitWeight } : {}),
-    quantity: line.unit === "ton" ? tonsToCubicMeters(input.issuedQty, m.unitWeight) : roundQty(input.issuedQty),
+    ...(line.unit === "ton" ? { unitWeight: unitWeightOf(m) } : {}),
+    quantity: line.unit === "ton" ? tonsToCubicMeters(input.issuedQty, unitWeightOf(m)) : roundQty(input.issuedQty),
     slipNumber: input.slipNumber,
     plateNumber: input.plateNumber,
     receivedBy: input.receivedBy,
@@ -654,8 +885,9 @@ export function buildIssuance(
 }
 
 /**
- * F-IM-2.1b: one withdrawal slip = one material of an RS/PO line. The slip is weighed in tonnes;
- * stock goes out in cu.m (tonnes ÷ unit weight). The RS/PO balance is kept in the line's own unit.
+ * F-IM-2.1b: one withdrawal slip = one material of an RS/PO line. The volume is L × W × H of the
+ * truck body, or the weighbridge net weight ÷ unit weight; stock goes out in cu.m. The RS/PO
+ * balance is kept in the line's own unit (a ton line: the net weight, or cu.m × unit weight).
  */
 export function buildWithdrawalSlip(
   input: WithdrawalSlipInput,
@@ -667,8 +899,13 @@ export function buildWithdrawalSlip(
   const line = requisition.lines[lineIndex];
   const m = line && materials.get(line.materialCode);
   if (!line || !m) throw new EntryError("Choose the material on the RS/PO.");
-  const quantity = tonsToCubicMeters(input.tons, m.unitWeight);
-  const issuedQty = line.unit === "ton" ? roundQty(input.tons) : quantity;
+  const { quantity, fields } = requireVolume(input, m);
+  const issuedQty =
+    line.unit !== "ton"
+      ? quantity
+      : fields.volumeMethod === "weighbridge"
+        ? fields.netWeight!
+        : cubicMetersToTons(quantity, unitWeightOf(m));
   const entry = buildIssuance(
     {
       date: input.date,
@@ -685,15 +922,12 @@ export function buildWithdrawalSlip(
   );
   return {
     ...entry,
-    unitWeight: m.unitWeight,
+    ...fields,
+    ...(fields.volumeMethod === "weighbridge" ? { method: "tonnes" as const, tons: fields.netWeight } : {}),
     quantity,
-    tons: roundQty(input.tons),
     addressProject: input.addressProject,
     driver: input.driver,
     helper: input.helper,
-    length: input.length,
-    width: input.width,
-    height: input.height,
     checkedBy: input.checkedBy,
     approvedBy: input.approvedBy,
   };
@@ -716,7 +950,8 @@ export function buildBlending(
   const mix = mixes.get(input.mixCode);
   if (!mix || !mix.active) throw new EntryError("Choose an active design mix.");
   const output = material(materials, mix.outputMaterial, ["blended"], "blending output");
-  const quantity = bucketsToCubicMeters(input.buckets, output.bucketCapacity);
+  const bucketCapacity = bucketCapacityOf(output);
+  const quantity = bucketsToCubicMeters(input.buckets, bucketCapacity);
   const components = mix.components.map((c) => {
     material(materials, c.materialCode, ["product", "byproduct"], "blending");
     return { materialCode: c.materialCode, percent: c.percent, quantity: roundQty((quantity * c.percent) / 100) };
@@ -732,7 +967,7 @@ export function buildBlending(
     mixCode: mix.code,
     outputMaterial: output.code,
     buckets: input.buckets,
-    bucketCapacity: output.bucketCapacity,
+    bucketCapacity,
     quantity,
     components,
     remarks: input.remarks,
@@ -773,7 +1008,7 @@ export function reversalLines(entry: LedgerEntry): StockDelta[] {
   return ledgerDeltas(entry).map((d) => ({ materialCode: d.materialCode, quantity: -d.quantity }));
 }
 
-export function tonsOf(quantity: number, unitWeight: number | undefined): number | null {
+export function tonsOf(quantity: number, unitWeight: number | null | undefined): number | null {
   return unitWeight && unitWeight > 0 ? cubicMetersToTons(quantity, unitWeight) : null;
 }
 

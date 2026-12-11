@@ -16,7 +16,7 @@ import { cubicMetersToTons } from "@/lib/units";
 interface Row {
   material: Material;
   quantity: number;
-  tons: number;
+  tons: number | null;
   value: number | null;
   low: boolean;
 }
@@ -46,9 +46,11 @@ export default function StockPage() {
         material,
         quantity,
         tons:
-          quantity >= 0
-            ? cubicMetersToTons(quantity, material.unitWeight)
-            : -cubicMetersToTons(-quantity, material.unitWeight),
+          material.unitWeight === null
+            ? null
+            : quantity >= 0
+              ? cubicMetersToTons(quantity, material.unitWeight)
+              : -cubicMetersToTons(-quantity, material.unitWeight),
         value: canSeeCosts && cost !== undefined ? Math.round(quantity * cost * 100) / 100 : null,
         low: material.reorderPoint > 0 && quantity <= material.reorderPoint,
       };
@@ -68,6 +70,7 @@ export default function StockPage() {
   return (
     <>
       <PageHeader
+        printable
         title="Stock balances"
         description={
           stock.lastClosed

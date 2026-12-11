@@ -169,3 +169,21 @@ export function plain(data: Record<string, unknown> | undefined | null): Record<
   void id;
   return rest;
 }
+
+/** Admin only: changes a material's code in every record that uses it (server checks the role). */
+export async function renameMaterialCode(oldCode: string, newCode: string): Promise<void> {
+  await rpc("rename_material_code", { p_old: oldCode, p_new: newCode });
+  await notifyChanged(
+    "materials",
+    "material_costs",
+    "design_mixes",
+    "ledger",
+    "purchase_orders",
+    "requisitions",
+    "adjustment_requests",
+    "periods",
+    "sales_orders",
+    "invoices",
+    "customers",
+  );
+}

@@ -15,7 +15,10 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
-import { plain, saveThen, saveMaster, useCollection } from "@/lib/master/data";
+import { plain, renameMaterialCode, saveThen, saveMaster, useCollection } from "@/lib/master/data";
+import { useOutbox } from "@/lib/data/outbox";
+import { FormErrors } from "@/components/master/PartyForm";
+import { friendlyError } from "@/lib/format";
 import { formatPeso, formatQty, numberText, toNumber, validateForm } from "@/lib/master/form";
 import {
   MATERIAL_TYPE_LABELS,
@@ -29,7 +32,8 @@ import {
 import { useOnline } from "@/lib/useOnline";
 import { MaterialForm } from "@/components/master/MaterialForm";
 
-type MaterialDialog = { kind: "closed" } | { kind: "material"; material: Material | null };
+type MaterialDialog =
+  { kind: "closed" } | { kind: "material"; material: Material | null } | { kind: "code"; material: Material };
 type MixDialog = { kind: "closed" } | { kind: "mix"; mix: DesignMix | null };
 
 export default function MaterialsPage() {
@@ -120,8 +124,16 @@ export default function MaterialsPage() {
                     </>
                   ),
                 },
-                { header: "Bucket", numeric: true, cell: (m) => formatQty(m.bucketCapacity) },
-                { header: "Unit wt", numeric: true, cell: (m) => formatQty(m.unitWeight) },
+                {
+                  header: "Bucket",
+                  numeric: true,
+                  cell: (m) => (m.bucketCapacity === null ? "—" : formatQty(m.bucketCapacity)),
+                },
+                {
+                  header: "Unit wt",
+                  numeric: true,
+                  cell: (m) => (m.unitWeight === null ? "—" : formatQty(m.unitWeight)),
+                },
                 ...(canSeeCosts
                   ? [{ header: "Std cost", numeric: true, cell: (m: Material) => formatPeso(costs.get(m.code)) }]
                   : []),
@@ -136,9 +148,19 @@ export default function MaterialsPage() {
                   header: "",
                   cell: (m) =>
                     (canManage || canPrice) && (
-                      <Button variant="secondary" onClick={() => setMaterialDialog({ kind: "material", material: m })}>
-                        Edit
-                      </Button>
+                      <span className="inline-flex gap-2">
+                        <Button
+                          variant="secondary"
+                          onClick={() => setMaterialDialog({ kind: "material", material: m })}
+                        >
+                          Edit
+                        </Button>
+                        {can("changeMaterialCodes") && (
+                          <Button variant="ghost" onClick={() => setMaterialDialog({ kind: "code", material: m })}>
+                            Change code<span className="sr-only"> of {m.code}</span>
+                          </Button>
+                        )}
+                      </span>
                     ),
                 },
               ]}
@@ -203,7 +225,26 @@ export default function MaterialsPage() {
       </div>
 
       <Dialog
-        open={materialDialog.kind !== "closed"}
+        open={materialDialog.kind === "code"}
+        title={materialDialog.kind === "code" ? `Change code of ${materialDialog.material.name}` : "Change code"}
+        onClose={() => setMaterialDialog({ kind: "closed" })}
+      >
+        {materialDialog.kind === "code" && (
+          <ChangeCodeForm
+            material={materialDialog.material}
+            existingCodes={materials.map((m) => m.code)}
+            online={online}
+            onCancel={() => setMaterialDialog({ kind: "closed" })}
+            onDone={(text) => {
+              setMaterialDialog({ kind: "closed" });
+              saved(text);
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        open={materialDialog.kind === "material"}
         title={
           materialDialog.kind === "material" && materialDialog.material
             ? `Edit ${materialDialog.material.name}`
@@ -410,6 +451,92 @@ function MixForm({
           Cancel
         </Button>
         <Button type="submit">Save</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Admin: changes a material's code in every record (ledger, PO, RS/PO, mixes, costs, closed months). */
+function ChangeCodeForm({
+  material,
+  existingCodes,
+  online,
+  onCancel,
+  onDone,
+}: {
+  material: Material;
+  existingCodes: string[];
+  online: boolean;
+  onCancel: () => void;
+  onDone: (text: string) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const waiting = useOutbox().filter((i) => i.status === "waiting").length;
+  const next = code.trim().toUpperCase();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const problems: string[] = [];
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,29}$/.test(next))
+      problems.push("New code: letters, digits, dot, dash or underscore (up to 30), starting with a letter or digit.");
+    else if (next === material.code) problems.push("The new code is the same as the old one.");
+    else if (existingCodes.includes(next)) problems.push(`Code ${next} is already used by another material.`);
+    if (!sure) problems.push("Tick the box to confirm.");
+    setErrors(problems);
+    if (problems.length > 0) return;
+    setBusy(true);
+    try {
+      await renameMaterialCode(material.code, next);
+      onDone(`Code changed: ${material.code} → ${next} (${material.name}). All records now use ${next}.`);
+    } catch (err) {
+      setErrors([`Not changed: ${friendlyError(err)}`]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <FormErrors errors={errors} />
+      <p className="text-sm text-slate-600">
+        The code changes everywhere at once: stock entries, POs, RS/POs, design mixes, standard cost, requests and
+        closed months. The stock balance and history stay the same. The change is recorded in the audit log.
+      </p>
+      {waiting > 0 && (
+        <Alert tone="warning">
+          This computer has {waiting} entr{waiting === 1 ? "y" : "ies"} waiting to sync. Let them sync first.
+        </Alert>
+      )}
+      <Alert tone="info">
+        Entries typed offline with the old code are saved under the new code when they sync (as long as the old code
+        isn&apos;t given to another material).
+      </Alert>
+      <div className="grid grid-cols-2 gap-3">
+        <TextField label="Current code" value={material.code} readOnly />
+        <TextField
+          label="New code"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          maxLength={30}
+          autoComplete="off"
+          required
+        />
+      </div>
+      <Checkbox
+        label={`Yes, change ${material.code} to ${next || "the new code"} in all records`}
+        checked={sure}
+        onChange={(e) => setSure(e.target.checked)}
+      />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy || !online || waiting > 0}>
+          {busy ? "Changing…" : "Change code"}
+        </Button>
       </div>
     </form>
   );

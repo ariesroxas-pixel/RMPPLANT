@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/components/AuthProvider";
 import { Alert, Card, Spinner } from "@/components/ui";
 import { isConfigured, sendDigest, useAlertSettings, useRecentAlerts } from "@/lib/alerts/alerts";
 import { TIME_ZONE, friendlyError } from "@/lib/format";
-import { lateSyncs } from "@/lib/inventory/balances";
+import { lateSyncs, reversedEntryIds } from "@/lib/inventory/balances";
 import { useAdjustmentRequests } from "@/lib/inventory/data";
 import { useStock } from "@/lib/inventory/useStock";
 import { todayInManila } from "@/lib/ledger/data";
@@ -40,6 +40,7 @@ export function TodaysAlerts() {
     if (!stock.ready || !materialsState.records || !requests) return null;
     const materials = materialsState.records.map((r) => materialSchema.parse(plain(r.data)));
     const name = (code: string) => materials.find((m) => m.code === code)?.name ?? code;
+    const reversed = reversedEntryIds(stock.rows);
     return {
       date: today,
       negative: stock.negative.map((n) => ({ name: name(n.materialCode), balance: n.balance, since: n.date })),
@@ -47,7 +48,8 @@ export function TodaysAlerts() {
         .filter((m) => m.active && m.reorderPoint > 0)
         .map((m) => ({ name: m.name, onHand: stock.balances[m.code] ?? 0, reorderPoint: m.reorderPoint }))
         .filter((m) => m.onHand >= 0 && m.onHand <= m.reorderPoint),
-      duplicates: [...duplicateQdrNumbers(stock.rows.map((r) => r.entry))],
+      // A voided (reversed) delivery doesn't count: an approved edit re-records the same Q.DR#.
+      duplicates: [...duplicateQdrNumbers(stock.rows.filter((r) => !reversed.has(r.id)).map((r) => r.entry))],
       lateSyncs: lateSyncs(stock.rows).length,
       pendingApprovals: requests.filter((r) => r.status === "pending").length,
     };
